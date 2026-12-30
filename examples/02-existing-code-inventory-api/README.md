@@ -33,7 +33,7 @@ python3 tools/cpk/cpk_init.py start --target inventory-api --yes --plan --approv
 |---|---|---|
 | Your code | untouched: `git diff` is empty after the run | |
 | Knowledge | requirements, constraints and a code map, each item with its quote | [summary](output/kb/summary.md), [requirements](output/kb/requirements.md), [constraints](output/kb/constraints.md), [code map](output/kb/code-map.md) |
-| The Kit | rules, roles, agents, gates, hooks, CI: 174 files | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [every file](output/files-created.txt) |
+| The Kit | rules, roles, agents, gates, hooks, CI: 176 files | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [every file](output/files-created.txt) |
 | Your `.gitignore` | not overwritten; the Kit's lines are proposed next to it in `.gitignore.cpk-new` to merge by hand | [gitignore.cpk-new](output/gitignore.cpk-new) |
 | Plan | 1 milestone: make the code match the documented rules | [PLAN.md](output/PLAN.md) |
 | Draft tasks | T001 creates the reorder requests the rules ask for; T002 limits manual adjustments to managers | [T001](output/tasks/T001-create-reorder-requests.md), [T002](output/tasks/T002-manager-only-manual-adjustment.md) |

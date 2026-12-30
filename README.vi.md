@@ -61,8 +61,8 @@ python3 tools/koa/koa.py check                     # GT-KB PASS: tri thức kh�
 
 | Dự án của bạn | Luồng |
 |---|---|
-| **Mới chỉ có tài liệu** | tài liệu → tri thức → stack đề xuất từ tri thức → bạn xác nhận → code nền → Kit → kế hoạch và task nháp |
-| **Đã có code và tài liệu** | tài liệu và code → tri thức → stack nhận từ code → bạn xác nhận → Kit (không ghi đè gì) → kế hoạch khi có `--plan` |
+| **Mới chỉ có tài liệu** | tài liệu → tri thức → stack đề xuất từ tri thức → bạn xác nhận stack và model từng vai → code nền → Kit → kế hoạch và task nháp |
+| **Đã có code và tài liệu** | tài liệu và code → tri thức → stack nhận từ code → bạn xác nhận stack và model từng vai → Kit (không ghi đè gì) → kế hoạch khi có `--plan` |
 
 Sau đó mọi việc đi theo cùng một vòng:
 
@@ -72,6 +72,8 @@ Sau đó mọi việc đi theo cùng một vòng:
 2. Đọc `PLAN.md` và task brief nháp trong `tasks/`; đổi `status: approved` ở task muốn bắt đầu.
 3. Chạy một task: `python tools/orchestrator/run_task.py T001`, hoặc làm trong Claude Code.
 4. Xem tiến độ, gate và chi phí: `python tools/status/build_status.py`, rồi mở `status/index.html`.
+5. Cứ 20 lần chạy, audit agent gợi ý model rẻ hơn hoặc mạnh hơn cho từng vai và rule nên gọn lại (`cpk_init.py audit`);
+   không gì đổi tới khi bạn chạy lệnh `cpk_init.py models` mà nó đưa. Xem [model từng vai và audit](docs/vi/van-hanh.md#model-cho-từng-vai).
 
 Trong Claude Code, `/cpk-init` dẫn qua `start` ngay trong khung chat.
 
@@ -86,8 +88,8 @@ qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần 
 | Gói chất lượng | 9: token, security, performance, pentest, license, accessibility, observability, reliability, privacy | `tools/cpk/library/packs/` |
 | Gate | 17 tên dùng chung (dự án tài liệu dùng GT-CHECK thay GT-BUILD); kết quả PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md#gate) |
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
-| Công cụ | khởi tạo, tri thức (KOA), orchestrator, trang trạng thái, sinh CI | `tools/` |
-| Self-test | 103 ca | `python3 tools/cpk/selftest.py` |
+| Công cụ | khởi tạo, tri thức (KOA), model từng vai và audit agent, orchestrator, trang trạng thái, sinh CI | `tools/` |
+| Self-test | 115 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 

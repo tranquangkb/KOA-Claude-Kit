@@ -82,12 +82,18 @@ Proposal for clinic-booking (type code):
 Installed KOA Kit in clinic-booking: project clinic-booking, type code
   Tech stack: Python (backend), TypeScript + React (frontend)
   Quality packs: token, security, privacy, accessibility
-  Agent roles: backend-python, frontend-react, tester, reviewer [read-only], security-reviewer [read-only]
+  Agent roles and models (profile balanced; not confirmed yet, see OPEN.md):
+  role                 kind      model   effort  max_turns  runs  cost_usd  why
+  backend-python       writer    sonnet  medium  40         0     0.00      writes code for its stack; gates check the result
+  frontend-react       writer    sonnet  medium  40         0     0.00      writes code for its stack; gates check the result
+  tester               tester    haiku   low     25         0     0.00      routine test work, checked by the gates
+  reviewer             reviewer  opus    high    20         0     0.00      last check before merge; a miss costs most
+  security-reviewer    reviewer  opus    high    -          0     0.00      last check before merge; a miss costs most
   Gates: GT-BUILD, GT-CLEAN, GT-COVERAGE, GT-COMMIT, GT-KB, GT-CONTEXT, GT-SEC, GT-A11Y, GT-GUARD
   Approver: Sam Lee; language for people: en
   Tools missing on this machine (their gates record NOT_RUN): gitleaks, trivy
   Protected paths: tests/fixtures/, gates/, .cpk/, .claude/, tools/, templates/prompts/, CLAUDE.md, .mcp.json, .pre-commit-config.yaml, .gitattributes, .github/workflows/, .claude/rules/, .claude/hooks/, .claude/settings.json, .claude/protected-paths.txt, .claude/roles.yaml, kb/knowledge.json, kb/sources/
-  Created: 166 files
+  Created: 168 files
   Already there, identical: 0 files
 Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files; run `python tools/cpk/cpk_init.py check --target .`
   Knowledge: 11 items in kb/knowledge.json; start reading at kb/summary.md

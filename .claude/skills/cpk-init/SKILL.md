@@ -27,9 +27,11 @@ If PDF or Office files need a converter, tell the user the install command it pr
 - Ask the proposal's questions one by one, each with the suggestion, so the user can just say "yes" or change it.
   Record answers as `"answer"` in `.cpk/start/proposal.json` (or pass `--stack id:folder,...` to replace the stack).
 - Name the approver (`--approver`, default `git config user.name`) and the language for people (`--lang`).
+- Ask which model profile the user wants per role: save, balanced (default: writer sonnet, tester haiku, reviewer opus)
+  or quality (`--models`). Show the table `start` prints; they can change one role later with `cpk_init.py models --set`.
 
 ## 3. Apply, only after the user agrees
-`python3 $CPK_HOME/tools/cpk/cpk_init.py start --target . --yes [--approver "<name>"] [--lang en|vi]`
+`python3 $CPK_HOME/tools/cpk/cpk_init.py start --target . --yes [--approver "<name>"] [--lang en|vi] [--models save|balanced|quality]`
 reuses the preview's answers. It writes the starter code (new projects; existing files are kept), the Kit (project
 files that already exist get a `.cpk-new` proposal instead), kb/ and, for new projects, PLAN.md and draft task
 briefs. Existing projects: add `--plan` for a plan. `--generator` uses a stack's official generator (downloads

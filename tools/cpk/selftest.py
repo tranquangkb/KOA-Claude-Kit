@@ -106,6 +106,58 @@ def main() -> int:
             ok(False, f"generated YAML parses ({e})")
         if shutil.which("actionlint"):
             ok(sh(["actionlint", ".github/workflows/ci.yml"], mono).returncode == 0, "actionlint clean")
+        # model per role: default profile, OPEN.md row, the models command, the agent audit
+        ag = {a["name"]: a for a in roles["agents"]}
+        ok(roles["models"] == {"profile": "balanced", "confirmed": False} and ag["reviewer"]["model"] == "opus"
+           and ag["tester"]["model"] == "haiku" and ag["backend-python"]["model"] == "sonnet",
+           "init --yes uses the balanced model profile, not confirmed")
+        ok("| MODELS |" in (mono / "OPEN.md").read_text(), "an unconfirmed model profile is an OPEN.md item")
+        mdl = make_repo(tmp, "mdl", {"pyproject.toml": "[project]\nname='m'\n", "m/x.py": "x = 1\n"})
+        sh([sys.executable, str(INIT), "init", "--target", str(mdl), "--yes", "--models", "save"], mdl)
+        rm = load_roles(mdl)
+        am = {a["name"]: a for a in rm["agents"]}
+        ok(rm["models"]["confirmed"] and am["reviewer"]["model"] == "sonnet" and am["security-reviewer"]["model"] == "sonnet"
+           and "| MODELS |" not in (mdl / "OPEN.md").read_text(), "init --models save sets every role and needs no OPEN.md item")
+        before = (mdl / ".claude/roles.yaml").read_text()
+        r = sh([sys.executable, str(INIT), "models", "--target", str(mdl), "--set", "backend-python=haiku:low"], mdl)
+        ok(r.returncode == 0 and "Nothing written" in r.stdout and (mdl / ".claude/roles.yaml").read_text() == before,
+           "models without --yes only shows the change")
+        r = sh([sys.executable, str(INIT), "models", "--target", str(mdl), "--set", "backend-python=haiku:low", "--yes"], mdl)
+        agent_md = (mdl / ".claude/agents/backend-python.md").read_text()
+        ok(r.returncode == 0 and "model: haiku" in agent_md and "effort: low" in agent_md,
+           "models --set --yes writes roles.yaml and regenerates the agent")
+        sh([sys.executable, str(INIT), "models", "--target", str(mdl), "--profile", "quality", "--yes"], mdl)
+        am = {a["name"]: a for a in load_roles(mdl)["agents"]}
+        ok(am["backend-python"]["model"] == "haiku" and am["reviewer"]["model"] == "opus",
+           "a role set by hand keeps its model when a profile is applied later")
+        lines = ["date,task,agent,runs,input_tokens,output_tokens,cost_usd,duration_min,result"]
+        for t in range(8):
+            lines += [f"2026-12-29,T{t:03d},backend-python,1,9000,900,0.5,5,gate_pass",
+                      f"2026-12-29,T{t:03d},tester,1,4000,300,0.1,5,gate_fail",
+                      f"2026-12-29,T{t:03d},tester,1,4000,300,0.1,5,gate_fail",
+                      f"2026-12-29,T{t:03d},tester,1,4000,300,0.1,5,gate_pass"]
+        write(mdl, "state/effort.csv", "\n".join(lines) + "\n")
+        sh(["git", "add", "-A"], mdl)
+        sh(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x"], mdl)
+        before = (mdl / ".claude/roles.yaml").read_text()
+        sh([sys.executable, str(INIT), "models", "--target", str(mdl), "--set", "backend-python=sonnet:medium", "--yes"], mdl)
+        before = (mdl / ".claude/roles.yaml").read_text()
+        r = sh([sys.executable, str(INIT), "audit", "--target", str(mdl)], mdl)
+        rep = list((mdl / "evidence/audit").glob("agent-audit-*.md"))
+        op = (mdl / "OPEN.md").read_text()
+        ok(r.returncode == 0 and rep and "models --set backend-python=sonnet:low" in rep[0].read_text()
+           and "models --set tester=sonnet:high" in rep[0].read_text(),
+           "audit suggests a cheaper setting for a role that passes first time and a stronger one for a role that fails")
+        ok(op.count("Agent audit:") >= 2 and (mdl / ".claude/roles.yaml").read_text() == before,
+           "audit writes OPEN.md rows and never changes roles.yaml")
+        sh([sys.executable, str(INIT), "audit", "--target", str(mdl)], mdl)
+        ok((mdl / "OPEN.md").read_text().count("Agent audit:") == op.count("Agent audit:"), "a second audit adds no duplicate rows")
+        r = sh([sys.executable, "tools/cpk/cpk_init.py", "models"], mdl)
+        r2 = sh([sys.executable, "tools/cpk/cpk_init.py", "audit", "--no-open"], mdl)
+        ok(r.returncode == 0 and r2.returncode == 0, "the project's own copy of the Kit runs models and audit")
+        sys.path.insert(0, str(KIT / "tools/cpk"))
+        import agent_audit  # noqa: E402
+        ok(not agent_audit.due(mdl, 20) and agent_audit.due(mdl, 0) is False, "the audit is not due again right after it ran")
         # hook
         ok(hook(mono, "Edit", "backend-python", file_path=str(mono / "backend/app/main.py")) == 0, "role edits inside its scope: allowed")
         ok(hook(mono, "Edit", "backend-python", file_path=str(mono / "frontend/a.ts")) == 2, "role edits outside its scope: blocked")

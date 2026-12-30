@@ -108,6 +108,47 @@ The `token` block in roles.yaml (token pack):
 | `claude_md_lines`, `always_loaded_tokens` | 200, 3000 | cap on what is always loaded (GT-CONTEXT) |
 | `trim_lines` | 80 | last lines kept when the output-trimming hook is on |
 
-Also: the tester uses haiku, the reviewer opus; reading `node_modules`, `.venv`, `dist`... is denied; Bash output is
-capped at 15,000 characters. `start` caps each Claude call with `--budget` (default 3 USD) and prints its cost. Cost per
-call is in `state/effort.csv` and `evidence/<task>/claude-runs.jsonl`.
+Also: reading `node_modules`, `.venv`, `dist`... is denied; Bash output is capped at 15,000 characters. `start` caps
+each Claude call with `--budget` (default 3 USD) and prints its cost. Cost per call is in `state/effort.csv` and
+`evidence/<task>/claude-runs.jsonl`. `audit_every_runs` (default 20) is how often the orchestrator writes the agent audit.
+
+### Model per role
+
+Each role gets a model and effort from a profile. A role's kind decides which: writer (writes code for a stack),
+tester, reviewer (also security-reviewer and pentester) or checker (other read-only roles).
+
+| Profile | Writer | Tester | Reviewer | Checker | When |
+|---|---|---|---|---|---|
+| `save` | sonnet / low | haiku / low | sonnet / high | haiku / medium | routine work, tight budget |
+| `balanced` (default) | sonnet / medium | haiku / low | opus / high | sonnet / medium | most projects |
+| `quality` | opus / high | sonnet / medium | opus / high | opus / medium | hard or risky code |
+
+`start` and `init` ask for the profile (or take `--models save|balanced|quality`) and print the table. With `--yes` and
+no `--models`, balanced is used and an item `MODELS` waits in OPEN.md until the approver confirms. To look or change:
+
+```bash
+python tools/cpk/cpk_init.py models                                  # table: role, model, effort, runs, cost so far
+python tools/cpk/cpk_init.py models --profile save                   # shows what would change; nothing written
+python tools/cpk/cpk_init.py models --set tester=sonnet:medium --yes # one role; it keeps this when a profile changes
+```
+
+`--yes` writes roles.yaml, regenerates the agent files and closes the `MODELS` item. Prices change, so the Kit
+compares models only as cheaper or stronger; see Anthropic's pricing page for numbers.
+
+### Agent audit
+
+After some work, the audit reads `state/effort.csv`, the gate results in `evidence/` and what every session loads,
+then writes `evidence/audit/agent-audit-<date>.md` (and `.json`) and one OPEN.md row (`AUD-...`) per suggestion:
+
+- per role: tasks, runs, cost and its share, cost per task, rounds per task, how often the gates passed first time,
+  errors (turn or cost cap reached);
+- a role that passes first time in 80% of tasks: try one step cheaper (lower effort, then a smaller model);
+- a role whose work comes back often (under 50% first time, or 2.5 rounds per task): one step stronger, or smaller tasks;
+- a reviewer taking 40% or more of the cost; tasks near `task_budget_usd`; the gates that fail most;
+- context: always-loaded tokens near the cap, rules without `paths:` over about 800 tokens, rules whose paths match no
+  file; roles with no runs.
+
+A model change is suggested only after 5 runs of that role (`--min-runs`). The audit never changes roles.yaml: each
+suggestion carries the `models --set ... --yes` command for the approver. Run it with
+`python tools/cpk/cpk_init.py audit` (`--since 2027-01-01`, `--no-open`); the orchestrator runs it by itself every
+`audit_every_runs` runs. Work done by hand in a session is not in `effort.csv` unless you add a row (see `/usage`).

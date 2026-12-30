@@ -32,8 +32,9 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
 | `shared_write`, `enforce`, `humans` | file mọi vai được sửa; chế độ hook; người duyệt, người gộp, người nhận báo cáo |
+| `models` | hồ sơ model và người duyệt đã xác nhận chưa ([Model cho từng vai](van-hanh.md#model-cho-từng-vai)) |
 
-Sửa xong chạy `apply`. Ví dụ: đổi model của tester sang sonnet, cho một vai chạy thêm một lệnh, thêm thư mục được
+Sửa xong chạy `apply` (riêng model thì `cpk_init.py models` làm cả hai). Ví dụ: đổi model của tester sang sonnet, cho một vai chạy thêm một lệnh, thêm thư mục được
 sửa, tắt sandbox.
 
 ### Thêm stack

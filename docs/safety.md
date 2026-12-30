@@ -66,7 +66,7 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
 | Task stops: "the hook did not run" | old Claude Code or `--bare`: `claude update`, check that `.claude/settings.json` has the hooks block |
 | Task stops: "touched protected paths" | the agent edited `tools/`, `gates/`, `.claude/`...: never merged; if a change is needed, the approver makes it on `main` and reruns the task |
 | `check` reports Git Bash missing (Windows) | install Git for Windows, or set `CPK_BASH` to Git's `bash.exe` |
-| Checking the Kit after changing it | `python3 tools/cpk/selftest.py` (103 cases, with one per High finding of the independent review, both `start` flows with a fake Claude, KOA, layers and upgrade) |
+| Checking the Kit after changing it | `python3 tools/cpk/selftest.py` (115 cases, with one per High finding of the independent review, both `start` flows with a fake Claude, KOA, layers and upgrade) |
 
 ## Limits and what has not been tried
 

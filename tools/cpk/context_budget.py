@@ -52,7 +52,7 @@ def main() -> int:
     if total > lim["always_loaded_tokens"]:
         bad.append(f"always-loaded context {total} tokens is over the cap {lim['always_loaded_tokens']}: add `paths:` to rules for one kind of file, move long guidance to a skill")
     for b in bad:
-        print("VƯỢT: " + b)
+        print("OVER: " + b)
     return 1 if bad else 0
 
 

@@ -78,7 +78,7 @@ Các bước theo luồng:
 | 7. Kiểm | `check` và các bước tiếp theo | như vậy |
 
 Tùy chọn: `--docs <thư mục>` (lặp được; mặc định: `docs/`, `requirements/`, `specs/`... trong repo, hoặc cả repo với
-dự án mới), `--approver`, `--lang en|vi`, `--fresh` (hỏi lại Claude thay vì dùng lại `.cpk/start/`), `--no-plan`,
+dự án mới), `--approver`, `--lang en|vi`, `--models save|balanced|quality` (model từng vai, mặc định balanced), `--fresh` (hỏi lại Claude thay vì dùng lại `.cpk/start/`), `--no-plan`,
 `--budget <USD mỗi lần gọi Claude>` (mặc định 3).
 
 Câu trả lời của Claude được giữ an toàn thế nào:
@@ -111,6 +111,7 @@ python3 tools/cpk/cpk_init.py init --target ../du-an --name du-an --type code \
 | `--protected` | vùng cấm thêm, phân cách bằng dấu phẩy |
 | `--build`, `--measure` | thay lệnh GT-BUILD ghép từ stack; lệnh đo cho GT-MEASURE |
 | `--approver`, `--lang` | người duyệt và nhận báo cáo (mặc định git user.name); ngôn ngữ viết cho người (mặc định en) |
+| `--models` | model từng vai: save, balanced (mặc định) hoặc quality ([chi tiết](van-hanh.md#model-cho-từng-vai)) |
 | `--sandbox` | bật sandbox cả cho phiên có người (macOS, Linux, WSL2) |
 | `--yes`, `--dry-run`, `--diff` | không hỏi; chỉ liệt kê; in diff và CLAUDE.md, roles.yaml mới |
 | `--from-proposal` | dùng đề xuất từ `cpk_init.py propose` (đường AI cũ: quét, đề xuất, rồi init) |

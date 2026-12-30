@@ -38,6 +38,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ci_gen import gen_ci  # noqa: E402
+import models  # noqa: E402
 import propose  # noqa: E402
 from stacks import READ_ONLY_TOOLS, WRITE_TOOLS, library_dirs, load_library, read_data, skeleton_stack  # noqa: E402
 
@@ -57,7 +58,7 @@ COPY = {
         "tools/cpk/proposal_schema.json", "tools/cpk/propose_prompt.md", "tools/cpk/stack_prompt.md",
         "tools/cpk/start.py", "tools/cpk/plan_schema.json", "tools/cpk/plan_prompt.md",
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
-        "tools/cpk/context_budget.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
+        "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
         "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/selftest.py",
         "tools/koa/koa.py", "tools/koa/knowledge_schema.json", "tools/koa/extract_prompt.md",
         ".claude/skills/cpk-stack/SKILL.md", ".claude/skills/run-gates/SKILL.md",
@@ -186,7 +187,7 @@ The source of truth is `.claude/roles.yaml`; edit it, then run `python tools/cpk
 
 | ID | Date | Question or item | Claude's suggestion | Status |
 |---|---|---|---|---|
-"""
+""" + ("" if o.roles.get("models", {}).get("confirmed") else models.open_row(o.roles["models"]["profile"]) + "\n")
     files["state/STATE.md"] = f"""# Current state
 
 Updated: {TODAY}
@@ -465,6 +466,8 @@ def build_roles(o, stacks: list[dict], packs: list[str]) -> dict:
         pa = pack_agent(pid, ids)
         if pa:
             agents.setdefault(pa["name"], pa)
+    profile = getattr(o, "models", None) or "balanced"
+    models.apply_profile(list(agents.values()), profile)
     derive_scripts(o, stacks, agents)
     project = {"name": o.name, "type": o.type, "lang": getattr(o, "lang", None) or "en"}
     if getattr(o, "measure", None):
@@ -481,6 +484,7 @@ def build_roles(o, stacks: list[dict], packs: list[str]) -> dict:
         "sandbox": {"enabled": is_code, "allowed_domains": sorted({d for s in stacks for d in STACKS[s["id"]].get("sandbox_domains", [])})},
         "humans": {"approver": o.approver, "merger": "orchestrator" if is_code else o.approver,
                    "report_to": o.approver},
+        "models": {"profile": profile, "confirmed": bool(getattr(o, "models_confirmed", False))},
     }
     apply_pack_defaults(roles)
     return roles
@@ -594,6 +598,7 @@ ROLES_HEADER = """# Project layer: the source of truth for tech stacks, quality 
 #   effort = low | medium | high | xhigh | max, max_turns, allow = Bash commands it may run.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
+#   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
 # sandbox: enabled = Claude Code sandbox for the orchestrator's unattended runs (macOS, Linux, WSL2):
 #   Bash writes only to the role's folders, network only to allowed_domains (package registries). Windows: use WSL2.
 # security_review: the orchestrator calls security-reviewer when changed files match triggers (security pack on).
@@ -601,6 +606,7 @@ ROLES_HEADER = """# Project layer: the source of truth for tech stacks, quality 
 # enforce: the hook .claude/hooks/enforce_roles.py blocks a role writing outside "write". main_session = allow | read_only
 #   for a session with no role (a person is there); unknown_role = read_only | allow for subagents not listed here.
 # humans: approver approves (GT-HUMAN, knowledge, task briefs), merger merges into main, report_to gets reports.
+# models: profile (save | balanced | quality) and whether the approver confirmed it; change with `cpk_init.py models`.
 """
 
 
@@ -1055,7 +1061,10 @@ def describe(roles: dict) -> None:
     print("  Tech stack: " + ", ".join(f"{s['name']} ({s['root']})" + (" [skeleton, run /cpk-stack]" if STACKS.get(s["id"], {}).get("skeleton") else "")
                                       for s in roles["stack"]))
     print("  Quality packs: " + (", ".join(roles.get("packs", [])) or "none"))
-    print("  Agent roles: " + ", ".join(a["name"] + (" [read-only]" if a.get("read_only") else "") for a in roles["agents"]))
+    m = roles.get("models", {})
+    print(f"  Agent roles and models (profile {m.get('profile', 'custom')}"
+          + ("" if m.get("confirmed") else "; not confirmed yet, see OPEN.md") + "):")
+    print(models.table(roles["agents"]))
     print("  Gates: " + ", ".join(s["name"] for s in gate_specs(roles)) + ", GT-GUARD")
     print(f"  Approver: {roles['humans']['approver']}; language for people: {roles['project'].get('lang', 'en')}")
     missing = tool_status(roles)
@@ -1184,6 +1193,15 @@ def do_init(o):
     default_packs = ",".join(pid for pid, p in sorted(PACKS.items()) if o.type in p.get("default_for", []))
     packs = parse_packs(o.packs if o.packs is not None else
                         ask(f"Quality packs (library has: {', '.join(sorted(PACKS))})", default_packs, interactive))
+    if getattr(o, "models", None):
+        o.models_confirmed = True
+    elif interactive:
+        print("Model per role (save: cheapest that works; balanced: writer sonnet, tester haiku, reviewer opus;"
+              " quality: opus for writing and review). Change later with `cpk_init.py models`.")
+        o.models = ask("Model profile (save/balanced/quality)", "balanced", interactive)
+        if o.models not in models.PROFILES:
+            sys.exit("model profile must be save, balanced or quality")
+        o.models_confirmed = True
     o.approver = o.approver or ask("Who approves (GT-HUMAN, knowledge, task briefs) and receives reports",
                                    git_user(target) or "the approver", interactive)
     o.lang = getattr(o, "lang", None) or ask("Language for people (en, vi, ...)", "en", interactive)
@@ -1343,6 +1361,8 @@ def do_apply(o):
             if pid not in roles.setdefault("packs", []):
                 roles["packs"].append(pid)
                 pa = pack_agent(pid, [s["id"] for s in roles["stack"]])
+                if pa and roles.get("models", {}).get("profile") in models.PROFILES:
+                    models.apply_profile([pa], roles["models"]["profile"])
                 if pa and pa["name"] not in {a["name"] for a in roles["agents"]}:
                     roles["agents"].append(pa)
                 changed.append(f"pack {pid}")
@@ -1576,6 +1596,11 @@ def do_library(o):
         print(f"  pack  {pid:18} {p['name']} ({g})  <- {p.get('origin')}")
 
 
+def do_audit(o):
+    import agent_audit  # noqa: PLC0415
+    agent_audit.run(pathlib.Path(o.target).resolve(), since=o.since, min_runs=o.min_runs, write_open=not o.no_open)
+
+
 def do_start(o):
     import start  # noqa: PLC0415
     start.run(o, sys.modules[__name__])
@@ -1596,6 +1621,7 @@ def main():
     s.add_argument("--plan", action="store_true", help="existing projects: also draft a plan and first tasks")
     s.add_argument("--no-plan", action="store_true", help="new projects: skip the plan")
     s.add_argument("--generator", action="store_true", help="use the stack's official generator (downloads packages) instead of the offline starter")
+    s.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
     s.add_argument("--budget", type=float, default=3.0, help="USD cap for each Claude call (default 3)")
     i = sub.add_parser("init", help="install the Kit; never overwrites project files")
     i.add_argument("--target", required=True)
@@ -1609,6 +1635,7 @@ def main():
     i.add_argument("--approver", help="person who approves and receives reports (default: git user.name)")
     i.add_argument("--lang", choices=sorted(LANGS), help="language for people (default en)")
     i.add_argument("--sandbox", action="store_true", help="turn the sandbox on (macOS, Linux, WSL2)")
+    i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")
     i.add_argument("--from-proposal", help="use Claude's proposal (cpk_init.py propose), e.g. .cpk/proposal.json")
@@ -1632,11 +1659,23 @@ def main():
     ad.add_argument("src", help="draft folder, e.g. stacks-draft/rust")
     ad.add_argument("--target", default=".")
     ad.add_argument("--user", action="store_true", help="write to ~/.cpk/ to use it in every project")
+    md = sub.add_parser("models", help="show the model per role; change it with --profile or --set, then --yes")
+    md.add_argument("--target", default=".")
+    md.add_argument("--profile", choices=sorted(models.PROFILES), help="apply a profile to every role")
+    md.add_argument("--set", action="append", help="one role, e.g. coder=haiku:low (repeatable); kept by later profiles")
+    md.add_argument("--by", help="who confirms (default: the approver)")
+    md.add_argument("--yes", action="store_true", help="write roles.yaml and regenerate the agents")
+    au = sub.add_parser("audit", help="agent audit: cost, retries and gate fails per role; suggestions to OPEN.md")
+    au.add_argument("--target", default=".")
+    au.add_argument("--since", help="only runs on or after this date (YYYY-MM-DD)")
+    au.add_argument("--min-runs", type=int, default=5, help="runs a role needs before the audit suggests a change")
+    au.add_argument("--no-open", action="store_true", help="write the report only, not the OPEN.md rows")
     lb = sub.add_parser("library", help="list the stacks and packs in the library")
     lb.add_argument("--target", default=".")
     o = ap.parse_args()
     {"init": do_init, "check": do_check, "apply": do_apply, "upgrade": do_upgrade, "adopt-stack": do_adopt,
-     "library": do_library, "propose": do_propose, "start": do_start}[o.cmd](o)
+     "library": do_library, "propose": do_propose, "start": do_start,
+     "models": lambda o: models.do_models(o, sys.modules[__name__]), "audit": do_audit}[o.cmd](o)
 
 
 if __name__ == "__main__":

@@ -452,6 +452,12 @@ def run(o: argparse.Namespace, ci) -> None:
             prop["stacks"] = [s for s in prop["stacks"] if s["id"] in ci.STACKS] if flow == "new" else prop["stacks"]
         approver = o.approver or input(f"Who approves knowledge, plans and merges? [{ci.git_user(target) or 'the approver'}]: ").strip() \
             or ci.git_user(target) or "the approver"
+        if not o.models:
+            print("Model per role (save: cheapest that works; balanced: writer sonnet, tester haiku, reviewer opus;"
+                  " quality: opus for writing and review). Change later with `cpk_init.py models`.")
+            o.models = input("Model profile (save/balanced/quality) [balanced]: ").strip() or "balanced"
+            if o.models not in ci.models.PROFILES:
+                sys.exit("model profile must be save, balanced or quality")
         if input("Write all of this? [y/N]: ").strip().lower() not in ("y", "yes"):
             print("Nothing written. Answers kept in .cpk/start/.")
             return
@@ -468,7 +474,7 @@ def run(o: argparse.Namespace, ci) -> None:
                                 indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     ns = argparse.Namespace(target=str(target), name=None, type=None, protected=None, build=None, measure=None,
                             stack=None, packs=None, approver=approver, lang=lang, sandbox=False, yes=True,
-                            dry_run=False, from_proposal=str(final), diff=False)
+                            dry_run=False, from_proposal=str(final), diff=False, models=o.models)
     ci.do_init(ns)
     data = koa.write(target, know)
     print(f"  Knowledge: {len(data['items'])} items in kb/knowledge.json; start reading at kb/summary.md")

@@ -32,7 +32,7 @@ python3 tools/cpk/cpk_init.py start --target inventory-api --yes --plan --approv
 |---|---|---|
 | Code của bạn | không bị đụng: `git diff` trống sau khi chạy | |
 | Tri thức | yêu cầu, ràng buộc và bản đồ code, mỗi mục kèm câu trích | [summary](output/kb/summary.md), [requirements](output/kb/requirements.md), [constraints](output/kb/constraints.md), [code map](output/kb/code-map.md) |
-| Kit | luật, vai, agent, gate, hook, CI: 174 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [mọi file](output/files-created.txt) |
+| Kit | luật, vai, agent, gate, hook, CI: 176 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [mọi file](output/files-created.txt) |
 | `.gitignore` của bạn | không bị ghi đè; các dòng của Kit được đề xuất bên cạnh trong `.gitignore.cpk-new` để gộp tay | [gitignore.cpk-new](output/gitignore.cpk-new) |
 | Kế hoạch | 1 mốc: làm code khớp với quy tắc đã ghi | [PLAN.md](output/PLAN.md) |
 | Task nháp | T001 tạo yêu cầu đặt hàng lại như quy tắc đòi; T002 chỉ cho quản lý chỉnh tồn kho bằng tay | [T001](output/tasks/T001-create-reorder-requests.md), [T002](output/tasks/T002-manager-only-manual-adjustment.md) |

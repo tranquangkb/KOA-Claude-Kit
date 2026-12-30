@@ -61,8 +61,8 @@ python3 tools/koa/koa.py check                     # GT-KB PASS: the knowledge m
 
 | Your project | Flow |
 |---|---|
-| **Documents only** | documents → knowledge → stack proposed from the knowledge → you confirm → starter code → Kit → plan and draft tasks |
-| **Existing code and documents** | documents and code → knowledge → stack detected from the code → you confirm → Kit (nothing overwritten) → plan with `--plan` |
+| **Documents only** | documents → knowledge → stack proposed from the knowledge → you confirm stack and model per role → starter code → Kit → plan and draft tasks |
+| **Existing code and documents** | documents and code → knowledge → stack detected from the code → you confirm stack and model per role → Kit (nothing overwritten) → plan with `--plan` |
 
 Then every piece of work follows the same loop:
 
@@ -72,6 +72,8 @@ Then every piece of work follows the same loop:
 2. Read `PLAN.md` and the draft briefs in `tasks/`; set `status: approved` on the ones to start.
 3. Run a task: `python tools/orchestrator/run_task.py T001`, or work on it in Claude Code.
 4. See progress, gates and cost: `python tools/status/build_status.py`, then open `status/index.html`.
+5. Every 20 runs the agent audit suggests cheaper or stronger models per role and rules to trim (`cpk_init.py audit`);
+   nothing changes until you run the `cpk_init.py models` command it gives. See [model per role and audit](docs/operations.md#model-per-role).
 
 In Claude Code, `/cpk-init` walks through `start` in the chat.
 
@@ -86,8 +88,8 @@ through `start`, with every file the Kit wrote and a script that replays them of
 | Quality packs | 9: token, security, performance, pentest, license, accessibility, observability, reliability, privacy | `tools/cpk/library/packs/` |
 | Gates | 17 shared names (GT-CHECK replaces GT-BUILD for document projects); results PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/configuration.md](docs/configuration.md#gates) |
 | Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
-| Tools | setup, knowledge (KOA), orchestrator, status page, CI generator | `tools/` |
-| Self-test | 103 cases | `python3 tools/cpk/selftest.py` |
+| Tools | setup, knowledge (KOA), model per role and agent audit, orchestrator, status page, CI generator | `tools/` |
+| Self-test | 115 cases | `python3 tools/cpk/selftest.py` |
 
 A missing language becomes a skeleton you complete with `/cpk-stack`.
 

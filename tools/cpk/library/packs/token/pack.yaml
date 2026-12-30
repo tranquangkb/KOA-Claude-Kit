@@ -49,7 +49,8 @@
       "max_turns": 40,
       "max_budget_usd": 3.0,
       "task_budget_usd": 10.0,
-      "max_rounds": 3
+      "max_rounds": 3,
+      "audit_every_runs": 20
     }
   },
   "allow": [

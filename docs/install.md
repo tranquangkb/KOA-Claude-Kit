@@ -77,7 +77,7 @@ Steps, by flow:
 | 7. Check | `check` and the next steps | same |
 
 Options: `--docs <folder>` (repeatable; default: `docs/`, `requirements/`, `specs/`... in the repo, or the whole repo
-for a new project), `--approver`, `--lang en|vi`, `--fresh` (ask Claude again instead of reusing `.cpk/start/`),
+for a new project), `--approver`, `--lang en|vi`, `--models save|balanced|quality` (model per role, default balanced), `--fresh` (ask Claude again instead of reusing `.cpk/start/`),
 `--no-plan`, `--budget <USD per Claude call>` (default 3).
 
 How Claude's answers are kept safe:
@@ -110,6 +110,7 @@ python3 tools/cpk/cpk_init.py init --target ../my-project --name my-project --ty
 | `--protected` | extra protected paths, comma-separated |
 | `--build`, `--measure` | replace the GT-BUILD command built from the stacks; the GT-MEASURE command |
 | `--approver`, `--lang` | who approves and receives reports (default git user.name); language for people (default en) |
+| `--models` | model per role: save, balanced (default) or quality ([details](operations.md#model-per-role)) |
 | `--sandbox` | the sandbox for sessions with a person too (macOS, Linux, WSL2) |
 | `--yes`, `--dry-run`, `--diff` | no questions; list only; show diffs and the new CLAUDE.md, roles.yaml |
 | `--from-proposal` | use a proposal from `cpk_init.py propose` (the older AI route: scan, propose, then init) |

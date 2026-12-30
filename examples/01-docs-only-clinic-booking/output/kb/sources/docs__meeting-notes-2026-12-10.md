@@ -2,7 +2,7 @@
 source: "docs/meeting-notes-2026-12-10.md"
 source_url: ""
 sha256: a5453519b871a247f01a22e7ccb3964ecd96b7baa504323b1b6b53665fd83b53
-converted_at: 2026-12-30T09:20:31+00:00
+converted_at: 2026-12-30T09:42:02+00:00
 engine: plain
 ---
 

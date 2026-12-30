@@ -12,6 +12,7 @@
 #   effort = low | medium | high | xhigh | max, max_turns, allow = Bash commands it may run.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
+#   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
 # sandbox: enabled = Claude Code sandbox for the orchestrator's unattended runs (macOS, Linux, WSL2):
 #   Bash writes only to the role's folders, network only to allowed_domains (package registries). Windows: use WSL2.
 # security_review: the orchestrator calls security-reviewer when changed files match triggers (security pack on).
@@ -19,6 +20,7 @@
 # enforce: the hook .claude/hooks/enforce_roles.py blocks a role writing outside "write". main_session = allow | read_only
 #   for a session with no role (a person is there); unknown_role = read_only | allow for subagents not listed here.
 # humans: approver approves (GT-HUMAN, knowledge, task briefs), merger merges into main, report_to gets reports.
+# models: profile (save | balanced | quality) and whether the approver confirmed it; change with `cpk_init.py models`.
 {
   "project": {
     "name": "invoice-reader",
@@ -191,7 +193,8 @@
     "max_turns": 40,
     "max_budget_usd": 3.0,
     "task_budget_usd": 10.0,
-    "max_rounds": 3
+    "max_rounds": 3,
+    "audit_every_runs": 20
   },
   "security_review": {
     "enabled": true,
@@ -227,5 +230,11 @@
       "files.pythonhosted.org",
       "pypi.org"
     ]
+  },
+  "models": {
+    "profile": "balanced",
+    "confirmed": true,
+    "by": "Alex",
+    "at": "2026-12-29"
   }
 }

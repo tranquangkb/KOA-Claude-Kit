@@ -20,6 +20,7 @@
   ],
   "agent": {
     "name": "perf-reviewer",
+    "kind": "checker",
     "description": "Checks a task's changes against the performance budget; read-only.",
     "read_only": true,
     "tools": [

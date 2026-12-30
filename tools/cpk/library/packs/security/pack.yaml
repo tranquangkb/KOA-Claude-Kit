@@ -35,6 +35,7 @@
   },
   "agent": {
     "name": "security-reviewer",
+    "kind": "reviewer",
     "description": "Security review of a task's changes per OWASP; read-only.",
     "read_only": true,
     "tools": [

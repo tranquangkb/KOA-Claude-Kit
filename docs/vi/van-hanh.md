@@ -108,6 +108,48 @@ Khối `token` trong roles.yaml (gói token):
 | `claude_md_lines`, `always_loaded_tokens` | 200, 3000 | trần phần luôn nạp (GT-CONTEXT) |
 | `trim_lines` | 80 | số dòng cuối giữ lại khi bật hook lọc output |
 
-Thêm: tester dùng haiku, reviewer dùng opus; cấm đọc `node_modules`, `.venv`, `dist`...; output Bash tối đa 15.000 ký
-tự. `start` giới hạn mỗi lần gọi Claude bằng `--budget` (mặc định 3 USD) và in chi phí. Chi phí từng lần gọi ghi ở
-`state/effort.csv` và `evidence/<task>/claude-runs.jsonl`.
+Thêm: cấm đọc `node_modules`, `.venv`, `dist`...; output Bash tối đa 15.000 ký tự. `start` giới hạn mỗi lần gọi Claude
+bằng `--budget` (mặc định 3 USD) và in chi phí. Chi phí từng lần gọi ghi ở `state/effort.csv` và
+`evidence/<task>/claude-runs.jsonl`. `audit_every_runs` (mặc định 20) là số lần chạy giữa hai lần orchestrator viết
+báo cáo audit agent.
+
+### Model cho từng vai
+
+Mỗi vai lấy model và effort theo một hồ sơ (profile). Loại vai quyết định: writer (viết code cho một stack), tester,
+reviewer (cả security-reviewer và pentester) hoặc checker (các vai chỉ đọc khác).
+
+| Hồ sơ | Writer | Tester | Reviewer | Checker | Khi nào |
+|---|---|---|---|---|---|
+| `save` | sonnet / low | haiku / low | sonnet / high | haiku / medium | việc thường, ngân sách chặt |
+| `balanced` (mặc định) | sonnet / medium | haiku / low | opus / high | sonnet / medium | đa số dự án |
+| `quality` | opus / high | sonnet / medium | opus / high | opus / medium | code khó hoặc rủi ro |
+
+`start` và `init` hỏi hồ sơ (hoặc nhận `--models save|balanced|quality`) và in bảng. Chạy `--yes` mà không có
+`--models` thì dùng balanced, và mục `MODELS` nằm trong OPEN.md tới khi người duyệt xác nhận. Xem hoặc đổi:
+
+```bash
+python tools/cpk/cpk_init.py models                                  # bảng: vai, model, effort, số lần chạy, chi phí
+python tools/cpk/cpk_init.py models --profile save                   # in thay đổi, chưa ghi gì
+python tools/cpk/cpk_init.py models --set tester=sonnet:medium --yes # một vai; giữ nguyên khi đổi hồ sơ sau này
+```
+
+`--yes` ghi roles.yaml, sinh lại file agent và đóng mục `MODELS`. Giá thay đổi theo thời gian nên Kit chỉ so model
+là rẻ hơn hay mạnh hơn; xem bảng giá của Anthropic để biết con số.
+
+### Audit agent
+
+Sau một thời gian làm, audit đọc `state/effort.csv`, kết quả gate trong `evidence/` và phần mọi phiên luôn nạp, rồi
+ghi `evidence/audit/agent-audit-<ngày>.md` (và `.json`) cùng một dòng OPEN.md (`AUD-...`) cho mỗi gợi ý:
+
+- theo vai: số task, số lần chạy, chi phí và tỷ lệ, chi phí mỗi task, số vòng mỗi task, tỷ lệ qua gate ngay lần đầu,
+  lỗi (chạm trần lượt hoặc tiền);
+- vai qua gate ngay lần đầu ở 80% task: thử rẻ hơn một nấc (giảm effort, rồi model nhỏ hơn);
+- vai hay bị trả lại (dưới 50% qua lần đầu, hoặc 2,5 vòng mỗi task): mạnh hơn một nấc, hoặc chia task nhỏ hơn;
+- reviewer chiếm từ 40% chi phí; task gần `task_budget_usd`; gate trượt nhiều nhất;
+- ngữ cảnh: phần luôn nạp gần trần, rule không có `paths:` dài hơn khoảng 800 token, rule có paths không khớp file nào;
+  vai chưa chạy lần nào.
+
+Chỉ gợi ý đổi model khi vai đó đã chạy 5 lần (`--min-runs`). Audit không bao giờ sửa roles.yaml: mỗi gợi ý kèm lệnh
+`models --set ... --yes` để người duyệt chạy. Chạy tay: `python tools/cpk/cpk_init.py audit` (`--since 2027-01-01`,
+`--no-open`); orchestrator tự chạy sau mỗi `audit_every_runs` lần chạy. Việc làm tay trong phiên không có trong
+`effort.csv` trừ khi bạn thêm dòng (xem `/usage`).

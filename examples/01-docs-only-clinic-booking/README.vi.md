@@ -36,7 +36,7 @@ Lệnh dùng lại câu trả lời của lần xem trước (không gọi Claud
 |---|---|---|
 | Tri thức | `kb/knowledge.json` và các trang đọc được, mỗi mục kèm câu trích và nguồn | [summary](output/kb/summary.md), [requirements](output/kb/requirements.md), [constraints](output/kb/constraints.md), [glossary](output/kb/glossary.md), [decisions](output/kb/decisions-in-sources.md) |
 | Code nền | 4 file trong `backend/`, 8 file trong `frontend/`, tên dự án đã điền; mỗi phần qua được lệnh kiểm của stack | [backend/pyproject.toml](output/backend/pyproject.toml), [core.py](output/backend/src/clinic_booking/core.py), [App.tsx](output/frontend/src/App.tsx) |
-| Kit | luật, vai, agent, gate, hook, CI: tổng 195 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [luật riêng](output/dot-claude/rules/project/00-project.md), [mọi file](output/files-created.txt) |
+| Kit | luật, vai, agent, gate, hook, CI: tổng 197 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [luật riêng](output/dot-claude/rules/project/00-project.md), [mọi file](output/files-created.txt) |
 | Kế hoạch | 2 mốc, task nào phủ yêu cầu nào, yêu cầu nào chưa có task (REQ-006) | [PLAN.md](output/PLAN.md) |
 | Task nháp | T001–T004 theo khung COMPACT_V3, mỗi task trỏ mã tri thức, trạng thái `draft` | [T001](output/tasks/T001-slot-model-and-free-slot-api.md), [T002](output/tasks/T002-booking-api.md), [T003](output/tasks/T003-booking-page.md), [T004](output/tasks/T004-front-desk-day-view.md) |
 | Câu hỏi | câu hỏi về tri thức, mục không nguồn và câu hỏi của kế hoạch trong một danh sách | [OPEN.md](output/OPEN.md) |

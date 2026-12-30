@@ -92,6 +92,7 @@ templates/prompts/repair.md
 templates/prompts/reviewer.md
 templates/prompts/security-reviewer.md
 templates/task-brief.md
+tools/cpk/agent_audit.py
 tools/cpk/ai.py
 tools/cpk/check_commit_msg.py
 tools/cpk/ci_changes.py
@@ -173,6 +174,7 @@ tools/cpk/library/stacks/typescript-react/scaffold/src/main.tsx
 tools/cpk/library/stacks/typescript-react/scaffold/tsconfig.json
 tools/cpk/library/stacks/typescript-react/scaffold/vite.config.ts
 tools/cpk/library/stacks/typescript-react/stack.yaml
+tools/cpk/models.py
 tools/cpk/plan_prompt.md
 tools/cpk/plan_schema.json
 tools/cpk/proposal_schema.json

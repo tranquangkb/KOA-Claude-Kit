@@ -471,6 +471,20 @@ def call_with_retry(*args, **kw) -> Result:
     return res
 
 
+def maybe_audit():
+    """Every token.audit_every_runs runs (default 20), write the agent audit report and its OPEN.md rows.
+    It only suggests; a failure here never stops the task."""
+    try:
+        every = int(load_roles().get("token", {}).get("audit_every_runs", 20))
+        sys.path.insert(0, str(ROOT / "tools/cpk"))
+        import agent_audit  # noqa: PLC0415
+        if agent_audit.due(ROOT, every):
+            agent_audit.run(ROOT, quiet=True)
+            print("Agent audit written to evidence/audit/ (suggestions in OPEN.md)")
+    except Exception as e:  # noqa: BLE001
+        print(f"Agent audit skipped: {e}")
+
+
 def log_run(task, agent, res: Result, outcome):
     u = res.usage
     with open(ROOT / "state/effort.csv", "a", newline="", encoding="utf-8") as f:
@@ -479,6 +493,7 @@ def log_run(task, agent, res: Result, outcome):
                                 + (u.get("cache_creation_input_tokens") or 0) if u else "", u.get("output_tokens", ""),
                                 res.cost if res.cost is not None else "",
                                 round(res.duration_ms / 60000, 1), outcome])
+    maybe_audit()
     ev = ROOT / "evidence" / task
     ev.mkdir(parents=True, exist_ok=True)
     with open(ev / "claude-runs.jsonl", "a", encoding="utf-8") as f:
@@ -600,7 +615,7 @@ def main(task):
         stop(task, "The reviewer returned nothing readable", f"See evidence/{task}/review.json")
     update_state(task, review=review["verdict"])
     if review["verdict"] != "PASS":
-        stop(task, f"Review FAIL: {review.get('reasons', '')[:120]}", f"Xem evidence/{task}/review.json",
+        stop(task, f"Review FAIL: {review.get('reasons', '')[:120]}", f"See evidence/{task}/review.json",
              status="review_fail")
 
     # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).

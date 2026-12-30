@@ -66,7 +66,7 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 | Task dừng: "hook không chạy" | Claude Code cũ hoặc chạy `--bare`: `claude update`, kiểm `.claude/settings.json` có khối hooks |
 | Task dừng: "đụng vùng cấm" | agent sửa `tools/`, `gates/`, `.claude/`...: không bao giờ gộp; cần đổi thì người duyệt sửa trên `main` rồi chạy lại |
 | `check` báo thiếu Git Bash (Windows) | cài Git for Windows, hoặc đặt `CPK_BASH` trỏ tới `bash.exe` của Git |
-| Kiểm Kit sau khi sửa | `python3 tools/cpk/selftest.py` (103 ca, gồm ca cho từng lỗi Cao của bản soát độc lập, cả hai luồng `start` với Claude giả, KOA, hai lớp và nâng cấp) |
+| Kiểm Kit sau khi sửa | `python3 tools/cpk/selftest.py` (115 ca, gồm ca cho từng lỗi Cao của bản soát độc lập, cả hai luồng `start` với Claude giả, KOA, hai lớp và nâng cấp) |
 
 ## Giới hạn và điều chưa thử
 

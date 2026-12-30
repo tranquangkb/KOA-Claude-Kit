@@ -37,7 +37,7 @@ It reuses the preview's answers (no second Claude call for them), then:
 |---|---|---|
 | Knowledge | `kb/knowledge.json` and readable views, every item with its quote and source | [summary](output/kb/summary.md), [requirements](output/kb/requirements.md), [constraints](output/kb/constraints.md), [glossary](output/kb/glossary.md), [decisions](output/kb/decisions-in-sources.md) |
 | Starter code | 4 files in `backend/`, 8 in `frontend/`, the project name filled in; each passes its stack's checks | [backend/pyproject.toml](output/backend/pyproject.toml), [core.py](output/backend/src/clinic_booking/core.py), [App.tsx](output/frontend/src/App.tsx) |
-| The Kit | rules, roles, agents, gates, hooks, CI: 195 files in all | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [your rules](output/dot-claude/rules/project/00-project.md), [every file](output/files-created.txt) |
+| The Kit | rules, roles, agents, gates, hooks, CI: 197 files in all | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [your rules](output/dot-claude/rules/project/00-project.md), [every file](output/files-created.txt) |
 | Plan | 2 milestones, which requirement each task covers, what no task covers yet (REQ-006) | [PLAN.md](output/PLAN.md) |
 | Draft tasks | T001–T004 in the COMPACT_V3 format, each citing its knowledge ids, status `draft` | [T001](output/tasks/T001-slot-model-and-free-slot-api.md), [T002](output/tasks/T002-booking-api.md), [T003](output/tasks/T003-booking-page.md), [T004](output/tasks/T004-front-desk-day-view.md) |
 | Questions | knowledge questions, the unsourced item and the plan's question in one list | [OPEN.md](output/OPEN.md) |
