@@ -37,7 +37,7 @@
       "commands": {
         "format": "ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
         "lint": "ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
-        "test": "pytest -q"
+        "test": "python3 tools/cpk/selftest.py"
       },
       "clean": {
         "complexity": "ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",

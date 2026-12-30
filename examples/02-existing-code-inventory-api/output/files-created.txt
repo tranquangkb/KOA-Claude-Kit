@@ -127,14 +127,14 @@ tools/cpk/library/stacks/node/rules.md
 tools/cpk/library/stacks/node/scaffold/eslint.config.js
 tools/cpk/library/stacks/node/scaffold/package.json
 tools/cpk/library/stacks/node/scaffold/src/index.ts
-tools/cpk/library/stacks/node/scaffold/test/index.test.ts
+tools/cpk/library/stacks/node/scaffold/test/index.test.ts.tmpl
 tools/cpk/library/stacks/node/scaffold/tsconfig.json
 tools/cpk/library/stacks/node/stack.yaml
 tools/cpk/library/stacks/python/rules.md
 tools/cpk/library/stacks/python/scaffold/pyproject.toml
 tools/cpk/library/stacks/python/scaffold/src/{{package}}/__init__.py
 tools/cpk/library/stacks/python/scaffold/src/{{package}}/core.py
-tools/cpk/library/stacks/python/scaffold/tests/test_core.py
+tools/cpk/library/stacks/python/scaffold/tests/test_core.py.tmpl
 tools/cpk/library/stacks/python/stack.yaml
 tools/cpk/library/stacks/terraform/rules.md
 tools/cpk/library/stacks/terraform/scaffold/main.tf
@@ -146,7 +146,7 @@ tools/cpk/library/stacks/typescript-react/rules.md
 tools/cpk/library/stacks/typescript-react/scaffold/eslint.config.js
 tools/cpk/library/stacks/typescript-react/scaffold/index.html
 tools/cpk/library/stacks/typescript-react/scaffold/package.json
-tools/cpk/library/stacks/typescript-react/scaffold/src/App.test.tsx
+tools/cpk/library/stacks/typescript-react/scaffold/src/App.test.tsx.tmpl
 tools/cpk/library/stacks/typescript-react/scaffold/src/App.tsx
 tools/cpk/library/stacks/typescript-react/scaffold/src/main.tsx
 tools/cpk/library/stacks/typescript-react/scaffold/tsconfig.json

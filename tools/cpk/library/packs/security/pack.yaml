@@ -18,8 +18,8 @@
     ],
     "per_stack": {
       "python": [
-        "need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb",
-        "need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; else pip-audit .; fi"
+        "need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb,./tools/koa,./examples",
+        "need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ] || [ -f setup.py ]; then pip-audit .; else echo \"no requirements.txt, pyproject.toml or setup.py here: nothing to audit\"; fi"
       ],
       "typescript-react": [
         "need npm && npm audit --audit-level=high --omit=dev"

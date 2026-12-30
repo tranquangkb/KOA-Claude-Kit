@@ -888,13 +888,17 @@ wanted() {{ [ "$ALL" -eq 1 ] || case ",$REQUIRE," in *",$1,"*) true ;; *) false 
 skip() {{ echo "$1 NOT_RUN ($2)" | tee -a "$OUT/summary.md"; if case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; then FAIL=1; fi; }}
 # run NAME cmd1 cmd2 ...: runs each command; any failure -> FAIL, else a missing tool -> NOT_RUN, else PASS.
 run() {{
-  name="$1"; shift; bad=0; missing=""
+  name="$1"; shift; bad=0; missing=""; failed=""
   for c in "$@"; do
     echo "== $name: $c" >>"$LOG"
     res=$(bash -c "$c" 2>&1); rc=$?; printf '%s\\n' "$res" >>"$LOG"
     if [ $rc -eq 99 ]; then missing="$missing; $(printf '%s' "$res" | grep -o 'NOT_RUN: .*' | tail -1 | cut -c10-)"
-    elif [ $rc -ne 0 ]; then bad=1; fi
+    elif [ $rc -ne 0 ]; then bad=1; failed="$failed
+== $c
+$(printf '%s\\n' "$res" | tail -n 40)"; fi
   done
+  # In CI, show why a gate failed in the job log too (the full log is in the evidence artifact).
+  if [ $bad -eq 1 ] && [ -n "${{CI:-}}" ]; then echo "::group::$name output"; printf '%s\\n' "$failed"; echo "::endgroup::"; fi
   if [ $bad -eq 1 ]; then
     if blocking "$name"; then echo "$name FAIL (see $LOG)" | tee -a "$OUT/summary.md"; FAIL=1
     else echo "$name FAIL (not required by this task; see $LOG)" | tee -a "$OUT/summary.md"; fi

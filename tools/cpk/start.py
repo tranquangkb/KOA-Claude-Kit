@@ -130,6 +130,7 @@ def scaffold(target: pathlib.Path, prop: dict, ci, use_generator: bool) -> list[
             if not f.is_file() or set(f.relative_to(src).parts) & SKIP_SCAFFOLD:
                 continue
             rel = fill(f.relative_to(src).as_posix(), values)
+            rel = rel.removesuffix(".tmpl")  # test files are stored as .tmpl so test runners skip the library copy
             dest = root / rel
             if dest.exists():
                 kept += 1
@@ -313,7 +314,7 @@ def write_plan(target: pathlib.Path, plan: dict, warn: list[str], approver: str,
         text = op.read_text(encoding="utf-8")
         rows = []
         for q in plan["questions"]:
-            qid = "PQ-" + hashlib.sha1(koa.norm(q["question"]).encode()).hexdigest()[:6]
+            qid = "PQ-" + hashlib.sha1(koa.norm(q["question"]).encode(), usedforsecurity=False).hexdigest()[:6]
             if qid not in text:
                 rows.append(f"| {qid} | {TODAY} | {koa.cell(q['question'])} | {koa.cell(q['suggested'])} | open |")
         if rows:

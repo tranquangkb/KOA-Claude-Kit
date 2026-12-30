@@ -87,7 +87,7 @@ qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần 
 | Gate | 17 tên dùng chung (dự án tài liệu dùng GT-CHECK thay GT-BUILD); kết quả PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md#gate) |
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Công cụ | khởi tạo, tri thức (KOA), orchestrator, trang trạng thái, sinh CI | `tools/` |
-| Self-test | 102 ca | `python3 tools/cpk/selftest.py` |
+| Self-test | 103 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 

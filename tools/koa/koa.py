@@ -287,9 +287,9 @@ def merge(old: dict, new: dict) -> dict:
         items.append(rec)
         by_key[(n["type"], norm_title(n["title"]))] = rec
     for c in new["conflicts"]:
-        c.setdefault("id", "KC-" + hashlib.sha1(norm(c["title"] + c["statement"]).encode()).hexdigest()[:6])
+        c.setdefault("id", "KC-" + hashlib.sha1(norm(c["title"] + c["statement"]).encode(), usedforsecurity=False).hexdigest()[:6])
     for q in new["questions"]:
-        q.setdefault("id", "KQ-" + hashlib.sha1(norm(q["question"]).encode()).hexdigest()[:6])
+        q.setdefault("id", "KQ-" + hashlib.sha1(norm(q["question"]).encode(), usedforsecurity=False).hexdigest()[:6])
     return {"koa_version": KOA_VERSION, "updated": t, "summary": new["summary"] or old.get("summary", ""),
             "items": items, "conflicts": new["conflicts"], "questions": new["questions"]}
 

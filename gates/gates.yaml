@@ -8,7 +8,7 @@ GT-IN:
 GT-BUILD:
   what: "format, lint, typecheck, test, build of every stack"
   run:
-    - "[python] ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && pytest -q"
+    - "[python] ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && python3 tools/cpk/selftest.py"
   when: "every run"
   ci: yes
 GT-CLEAN:
@@ -51,8 +51,8 @@ GT-SEC:
     - "[common] need semgrep && semgrep scan --config p/default --error --metrics=off --quiet"
     - "[common] need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet ."
     - "[common] need trivy && trivy fs --format cyclonedx --output \"$OUT/sbom.cdx.json\" --quiet ."
-    - "[python] need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb"
-    - "[python] need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; else pip-audit .; fi"
+    - "[python] need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb,./tools/koa,./examples"
+    - "[python] need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ] || [ -f setup.py ]; then pip-audit .; else echo \"no requirements.txt, pyproject.toml or setup.py here: nothing to audit\"; fi"
   when: "full run"
   ci: yes
 GT-GUARD:

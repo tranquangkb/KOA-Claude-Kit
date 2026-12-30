@@ -331,6 +331,9 @@ def main() -> int:
                "KOA: a quote from a .env file is not even kept in the cached answer")
             ok((new / "backend/pyproject.toml").exists() and "{{" not in (new / "backend/pyproject.toml").read_text(),
                "start writes the offline starter code with placeholders filled")
+            ok((new / "backend/tests/test_core.py").exists() and not list((new / "backend").rglob("*.tmpl"))
+               and not list((KIT / "tools/cpk/library/stacks").glob("*/scaffold/**/test_*.py")),
+               "starter test files are stored as .tmpl (so pytest skips the library) and written without it")
             ok(sh([sys.executable, "-m", "py_compile", *map(str, (new / "backend").rglob("*.py"))], new).returncode == 0,
                "the Python starter code compiles")
             rl = load_roles(new)
