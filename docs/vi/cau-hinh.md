@@ -83,8 +83,12 @@ commit đang gộp. Log và `summary.md` ở `evidence/<task>/`.
 - `.github/workflows/ci.yml` sinh từ roles.yaml: một job tìm stack có thay đổi, mỗi stack một job, một job chung (bảo
   mật, giấy phép...), một job tổng hợp in bảng gate. Action ghim theo mã commit (`tools/cpk/library/ci-pins.json`);
   Dependabot cập nhật. Stack không chạy được trên CI (MQL5) được ghi kèm lý do.
-- `.github/workflows/claude.yml`: gọi Claude khi nhắc `@claude` trong issue hoặc PR. Cần Claude GitHub App
-  (`/install-github-app` trong Claude Code) và secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+- `.github/workflows/claude.yml`: gọi Claude khi nhắc `@claude` trong issue hoặc PR, chỉ khi người nhắc là chủ repo,
+  thành viên tổ chức hoặc cộng tác viên. Cần Claude GitHub App (`/install-github-app` trong Claude Code) và secret
+  `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`); không dùng secret thì xóa file này.
+- Bảo vệ `main` để nhánh này chỉ nhận thay đổi qua pull request đã qua CI: trong Settings > Branches của repo (hoặc
+  Rules > Rulesets), bật yêu cầu pull request trước khi gộp, yêu cầu status check `summary`, và chặn force push.
+  Orchestrator gộp task vào `main` trên máy; khi có luật này, hãy đẩy nhánh task lên và mở pull request thay vì đẩy `main`.
 - Pre-commit: `pipx install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg`. Kiểm nhanh
   format, lint, khóa bí mật, thông điệp commit; kiểm đủ vẫn là `run_gates.sh`.
 

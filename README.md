@@ -1,5 +1,9 @@
 # KOA Kit for Claude Code
 
+[![CI](https://github.com/tranquangkb/KOA-Claude-Kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tranquangkb/KOA-Claude-Kit/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.7.0-informational.svg)](CHANGELOG.md)
+
 **Run any project with Claude Code the same safe way: sourced knowledge, a plan, agents per tech stack, and gates with evidence.**
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · Version 0.7.0 · [Apache 2.0](LICENSE) · [Docs](#documentation)
@@ -123,10 +127,8 @@ for a made-up project, **invoice-reader**, a Python tool that reads PDF invoices
 
 ## Contributing
 
-- Run `python3 tools/cpk/selftest.py` before and after a change; add a case for each bug you fix.
-- New stacks: draft them with `/cpk-stack`, from official sources, with starter code that passes the stack's checks.
-- Keep the Kit layer free of project data and personal names; user-facing text in English, with the Vietnamese docs
-  in `docs/vi/` kept in step.
+`main` takes changes only through pull requests that pass CI. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; report
+security problems privately as [SECURITY.md](SECURITY.md) says. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

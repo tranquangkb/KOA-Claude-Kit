@@ -83,8 +83,13 @@ requires each required gate to PASS for the exact commit being merged. Logs and 
 - `.github/workflows/ci.yml` is generated from roles.yaml: a job that finds changed stacks, one job per stack, one
   shared job (security, licenses...), and a summary job that prints the gate table. Actions are pinned by commit SHA
   (`tools/cpk/library/ci-pins.json`); Dependabot updates them. Stacks that cannot run in CI (MQL5) are listed with the reason.
-- `.github/workflows/claude.yml`: calls Claude when `@claude` is mentioned in an issue or PR. Needs the Claude GitHub
-  App (`/install-github-app` in Claude Code) and the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+- `.github/workflows/claude.yml`: calls Claude when `@claude` is mentioned in an issue or PR, only by the repo owner,
+  organization members or collaborators. Needs the Claude GitHub App (`/install-github-app` in Claude Code) and the
+  secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`); without the secret, delete the file.
+- Protect `main` so it takes changes only through pull requests that pass CI: in the repo's Settings > Branches (or
+  Rules > Rulesets), require a pull request before merging, require the status check `summary`, and block force
+  pushes. The orchestrator merges a task into your local `main`; with this rule, push the task branch and open a pull
+  request instead of pushing `main`.
 - Pre-commit: `pipx install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg`. Quick
   format, lint, secret and commit-message checks; the full check is still `run_gates.sh`.
 
