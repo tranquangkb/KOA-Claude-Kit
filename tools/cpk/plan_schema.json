@@ -1,0 +1,52 @@
+{
+  "title": "cpk-plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["milestones", "tasks", "risks", "questions"],
+  "properties": {
+    "milestones": {
+      "type": "array", "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "title", "goal", "requirements", "exit_criteria"],
+        "properties": {
+          "id": {"type": "string", "maxLength": 8},
+          "title": {"type": "string", "maxLength": 100},
+          "goal": {"type": "string", "maxLength": 400},
+          "requirements": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 12}},
+          "exit_criteria": {"type": "string", "maxLength": 400}
+        }
+      }
+    },
+    "tasks": {
+      "type": "array", "maxItems": 15,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["title", "milestone", "owner", "objective", "allowed", "evidence", "requirements", "workflow",
+                     "deliverables", "gates", "acceptance", "unknowns", "depends_on"],
+        "properties": {
+          "title": {"type": "string", "maxLength": 100},
+          "milestone": {"type": "string", "maxLength": 8},
+          "owner": {"type": "string", "maxLength": 40},
+          "objective": {"type": "string", "maxLength": 400},
+          "allowed": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 120}},
+          "evidence": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 200}},
+          "requirements": {"type": "array", "maxItems": 15, "items": {"type": "string", "maxLength": 12}},
+          "workflow": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 200}},
+          "deliverables": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 200}},
+          "gates": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 20}},
+          "acceptance": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 200}},
+          "unknowns": {"type": "array", "maxItems": 5, "items": {"type": "string", "maxLength": 200}},
+          "depends_on": {"type": "array", "maxItems": 5, "items": {"type": "integer", "minimum": 1}}
+        }
+      }
+    },
+    "risks": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 200}},
+    "questions": {
+      "type": "array", "maxItems": 8,
+      "items": {"type": "object", "additionalProperties": false, "required": ["question", "suggested"],
+                "properties": {"question": {"type": "string", "maxLength": 300},
+                               "suggested": {"type": "string", "maxLength": 300}}}
+    }
+  }
+}

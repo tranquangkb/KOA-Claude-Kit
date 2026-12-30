@@ -1,0 +1,20 @@
+{"summary": "inventory-api keeps stock levels for a small warehouse: orders take stock, stock never goes below zero, and low stock creates a reorder request. Manual adjustments are limited to managers.",
+ "items": [
+  {"type": "constraint", "title": "Stock never below zero", "statement": "An order that would take stock below zero is rejected.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__business-rules.md", "loc": "rules", "quote": "Stock can never go below zero; an order that would do so is rejected."},
+               {"file": "src/inventory/stock.py", "loc": "18", "quote": "raise OutOfStock(item.sku)"}]},
+  {"type": "requirement", "title": "Reorder request on low stock", "statement": "When stock falls below the reorder level, a reorder request is created.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__business-rules.md", "loc": "rules", "quote": "When stock of an item falls below its reorder level, the system creates a reorder request."}]},
+  {"type": "requirement", "title": "Manual adjustments by managers only", "statement": "Only warehouse managers adjust stock by hand, each time with a reason.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__business-rules.md", "loc": "rules", "quote": "Only warehouse managers may adjust stock by hand, and every adjustment needs a reason."}]},
+  {"type": "module", "title": "Stock rules", "statement": "src/inventory/stock.py holds the Item model and take(), which removes stock and reports when a reorder is needed.", "priority": "should", "confidence": "inferred",
+   "sources": [{"file": "src/inventory/stock.py", "loc": "17", "quote": "Remove qty from stock. Returns True when the item now needs a reorder."}]},
+  {"type": "assumption", "title": "Reorder is only flagged, not created", "statement": "The code returns a flag; nothing creates the reorder request yet.", "priority": "should", "confidence": "inferred",
+   "sources": [{"file": "src/inventory/stock.py", "loc": "21", "quote": "return item.on_hand < item.reorder_level"}]},
+  {"type": "constraint", "title": "Database password", "statement": "The database uses a password.", "priority": "could", "confidence": "inferred",
+   "sources": [{"file": ".env", "loc": "1", "quote": "DB_PASSWORD=example-only"}]}
+ ],
+ "conflicts": [{"title": "Reorder request", "statement": "The business rules say the system creates a reorder request; the code only returns a flag and creates nothing.",
+                "sources": [{"file": "kb/sources/docs__business-rules.md", "loc": "rules", "quote": "the system creates a reorder request."},
+                            {"file": "src/inventory/stock.py", "loc": "21", "quote": "return item.on_hand < item.reorder_level"}]}],
+ "questions": [{"question": "Who counts as a warehouse manager, and where is that recorded?", "why": "Manual adjustments need a role check; the code has no users yet.", "suggested": "Add a role field to users and check it before any manual adjustment."}]}

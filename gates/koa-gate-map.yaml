@@ -1,0 +1,80 @@
+# Maps KOA (Knowledge Orchestration & Assurance) gates, states and principles to KOA Kit.
+# Kit layer: replaced on upgrade. KOA's logic is built into the Kit in tools/koa/ (KOA_VERSION in koa.py).
+# Source: the KOA v3.0.0 explanatory documents (DOCUMENTATION DRAFT, Dec 2026). The original package and its
+# workflow and gate registry were not available, so this map is not checked against them.
+
+koa_source:
+  version: "3.0.0"
+  documents:
+    - "KOA v3.0.0 detailed architecture and operations (explanatory draft)"
+    - "KOA v3.0.0 Operational Reference v1.2 (explanatory draft)"
+  package: "KOA_v3.0.0_FINAL_GAP_CLOSED_20261031.zip"
+  package_sha256: "e35f8cfda1131125d505cc93d6def49010edd15d2a8dc8607c5fa51ce36306c4"  # as reported by the conversion report, not verified
+  verified_against_registry: false
+
+modules:         # KOA module -> where the Kit implements it
+  K01_source_intake:      "tools/kb/build_kb.py: kb/sources/ with SHA-256 per file, kb/sources/manifest.json, kb/INDEX.md"
+  K02_identity:           "tools/koa/koa.py: stable ids REQ, CON, DEC, TERM, RISK, ASM, MOD, API"
+  K03_lifecycle:          "koa.py: candidate -> approved (by the approver) -> stale -> superseded (copy on write)"
+  K04_extraction:         "koa.py extract: Claude, read-only, JSON schema; every item needs a quote found in its source"
+  K05_conflicts:          "koa.py: conflicts between sources -> OPEN.md (KC-...), never resolved by Claude"
+  K06_questions:          "koa.py: open questions -> OPEN.md (KQ-...)"
+  K07_contract:           "task briefs with the 7 COMPACT_V3 fields (templates/task-brief.md); GT-IN"
+  K08_planning:           "cpk_init.py start: PLAN.md and draft briefs citing knowledge ids"
+  K09_evidence:           "gates/run_gates.sh: evidence/T###/ logs and summary"
+  K10_review:             "orchestrator: reviewer and security-reviewer in read-only sessions"
+  K11_acceptance:         "GT-HUMAN: the approver in .claude/roles.yaml humans.approver; DECISIONS.md"
+  K12_status:             "tools/status/build_status.py: status/index.html"
+  K13_learning:           "state/TRIED.md, agent-memory/"
+  K14_stale_detection:    "koa.py check (GT-KB): an approved item whose source changed or is gone fails"
+  # K00 (governance) is the whole Kit: .claude/rules/kit/00-core.md, protected paths and hooks.
+
+gates:
+  G00: { koa: "Baseline Preservation",            cpk: GT-GUARD,   note: "no change to protected paths or the baseline against main" }
+  G01: { koa: "Input Manifest",                   cpk: GT-IN,      note: "the brief has the 7 COMPACT_V3 fields; sources hashed in kb/sources/manifest.json" }
+  G02: { koa: "Knowledge Verification",           cpk: GT-KB,      note: "every item has a quote found in its source; approved items match their source" }
+  G03: { koa: "Trace / Slice Completeness",       cpk: GT-KB,      note: "must-requirements are cited by a task; brief: objective -> deliverables -> gates -> evidence" }
+  G04: { koa: "Build / Unit / Schema",            cpk: GT-BUILD }
+  G05: { koa: "Contract / Integration",           cpk: GT-BUILD,   note: "the full run of run_gates.sh, not --quick" }
+  G06: { koa: "Automated Review",                 cpk: GT-REVIEW,  note: "/code-review, /security-review" }
+  G07: { koa: "Self Review",                      cpk: GT-REVIEW,  note: "the coder's change summary at the end of its session" }
+  G08: { koa: "Independent Review",               cpk: GT-REVIEW,  note: "reviewer agent in its own read-only session; review.json records reviewed_sha" }
+  G09: { koa: "Operations / NFR / Recovery",      cpk: GT-MEASURE }
+  G10: { koa: "Authorized Acceptance",            cpk: GT-HUMAN,   note: "the approver decides; recorded in DECISIONS.md" }
+  G11: { koa: "Registration / Retrieval Honesty", cpk: status_page, note: "status/index.html and state/STATE.md show the real state" }
+  # R1-R6, EG-01-EG-07, VX-V01-V10: KOA calls these separate namespaces; not mapped.
+
+states:          # KOA state -> how the Kit shows it
+  PASS:       { cpk: PASS,    page: "green" }
+  FAIL:       { cpk: FAIL,    page: "red" }
+  NOT_RUN:    { cpk: NOT_RUN, page: "grey, 'not run'; never counts as PASS" }
+  STALE:      { cpk: STALE,   page: "yellow, 'stale'; evidence or review is for another commit than the current code" }
+  OPEN:       { cpk: "OPEN.md", page: "section 'Waiting for the approver'" }
+  BLOCKED:    { cpk: blocked, page: "task 'Blocked' with the reason" }
+knowledge_states:  # knowledge items in kb/knowledge.json
+  candidate:  "extracted with a found quote; not yet approved; usable as a lead, not as a decision"
+  approved:   "approved by the approver; GT-KB fails when its source changes or disappears"
+  stale:      "the source changed since approval; approve again or extract again"
+  superseded: "replaced by a newer item (copy on write); kept for history"
+  unsourced:  "no quote found in the source; never written to kb as a fact, listed in OPEN.md"
+
+principles:      # KOA's 7 invariant principles -> where the Kit enforces them
+  authority_before_action: ".claude/rules/kit/00-core.md, GT-IN, task status approved"
+  provenance_before_claim: "kb/sources (source, hash), quotes checked by koa.py, 'Claude's inference' label"
+  canonical_uniqueness: "stable knowledge ids, kb/INDEX.md, DECISIONS.md (D### ids)"
+  project_isolation: "one repo per project, cpk_init; the project layer is never shared"
+  evidence_driven_completion: "gates + evidence/, NOT_RUN and STALE on the status page"
+  copy_on_write_changes: "separate branches, never edit main; superseded knowledge items; old releases kept in deliverables/"
+  fail_closed: "a missing COMPACT_V3 field fails GT-IN; a gate not run is NOT_RUN; an unsourced item is not a fact"
+
+cpk_only:        # Kit gates with no KOA counterpart
+  GT-CLEAN: "code health: complexity, dead code, duplication, dependency direction"
+  GT-COVERAGE: "tests with coverage"
+  GT-COMMIT: "commit and PR titles"
+  GT-CONTEXT: "what is always loaded into a Claude session"
+  GT-SEC: "security: leaked keys, SAST, CVEs, SBOM"
+  GT-PERF: "performance budget"
+  GT-PENTEST: "penetration tests on approved targets"
+  GT-LICENSE: "library licenses"
+  GT-A11Y: "web accessibility, WCAG 2.2 AA"
+  GT-SCOPE: "orchestrator: changed files stay in the role's scope"

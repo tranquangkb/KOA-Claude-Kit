@@ -1,0 +1,59 @@
+# Token-saving pack, on by default. settings.deny_read adds read-deny rules for large folders; keys sets bashOutputMaxChars
+# (Claude Code cuts long Bash output); roles_defaults writes limits into roles.yaml (token) for the orchestrator and GT-CONTEXT.
+{
+  "name": "Token saving",
+  "description": "Small context, model per role, turn and cost caps for unattended runs, long output filtered.",
+  "default_for": [
+    "code",
+    "doc"
+  ],
+  "gate": {
+    "name": "GT-CONTEXT",
+    "full_only": false,
+    "common": [
+      "\"${PYTHON:-python3}\" tools/cpk/context_budget.py"
+    ]
+  },
+  "settings": {
+    "deny_read": [
+      "node_modules/",
+      "**/node_modules/",
+      ".venv/",
+      "venv/",
+      "dist/",
+      "build/",
+      "target/",
+      "coverage/",
+      ".next/",
+      ".terraform/",
+      "**/*.min.js",
+      "**/*.map"
+    ],
+    "keys": {
+      "bashOutputMaxChars": 15000
+    },
+    "optional_pre_tool_use": [
+      {
+        "matcher": "Bash",
+        "script": ".claude/hooks/trim_output.py",
+        "note": "Optional: turn on only when test and build commands are not in the allow list of unattended runs, because the command gets rewritten"
+      }
+    ]
+  },
+  "files": {},
+  "roles_defaults": {
+    "token": {
+      "claude_md_lines": 200,
+      "always_loaded_tokens": 3000,
+      "trim_lines": 80,
+      "max_turns": 40,
+      "max_budget_usd": 3.0,
+      "task_budget_usd": 10.0,
+      "max_rounds": 3
+    }
+  },
+  "allow": [
+    "python3 tools/cpk/context_budget.py*",
+    "python tools/cpk/context_budget.py*"
+  ]
+}

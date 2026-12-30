@@ -1,0 +1,92 @@
+# Quality pack security of KOA Kit. Turn it on in .claude/roles.yaml ("packs"), then run cpk_init.py apply.
+# gate.common runs at the repo root; gate.per_stack runs in the stack's folder. need <tool> missing -> NOT_RUN.
+# on_demand: the gate runs only when a task brief requires it (--require) or with run_gates.sh --all.
+{
+  "name": "Security",
+  "description": "Secure code per OWASP, secret scanning, SAST, vulnerable dependencies, infrastructure config, SBOM.",
+  "default_for": [
+    "code"
+  ],
+  "gate": {
+    "name": "GT-SEC",
+    "full_only": true,
+    "common": [
+      "need gitleaks && gitleaks git --redact --no-banner .",
+      "need semgrep && semgrep scan --config p/default --error --metrics=off --quiet",
+      "need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet .",
+      "need trivy && trivy fs --format cyclonedx --output \"$OUT/sbom.cdx.json\" --quiet ."
+    ],
+    "per_stack": {
+      "python": [
+        "need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb",
+        "need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; else pip-audit .; fi"
+      ],
+      "typescript-react": [
+        "need npm && npm audit --audit-level=high --omit=dev"
+      ],
+      "node": [
+        "need npm && npm audit --audit-level=high --omit=dev"
+      ],
+      "go": [
+        "need go && go run golang.org/x/vuln/cmd/govulncheck@latest ./...",
+        "need go && go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet ./..."
+      ]
+    }
+  },
+  "agent": {
+    "name": "security-reviewer",
+    "description": "Security review of a task's changes per OWASP; read-only.",
+    "read_only": true,
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash"
+    ],
+    "model": "opus",
+    "allow": [
+      "git diff *",
+      "git log *",
+      "git show *"
+    ],
+    "body": "Review the task's diff against `.claude/rules/kit/pack-security.md` and the OWASP Top 10: access control, cryptography, injection, design, configuration, components, authentication, integrity, logging, SSRF.\nRead the GT-SEC results in `evidence/<task>/`. Return PASS or FAIL; each issue has file:line, severity (high, medium, low) and a fix."
+  },
+  "allow": [
+    "gitleaks *",
+    "semgrep *",
+    "trivy *",
+    "bandit *",
+    "pip-audit*",
+    "npm audit*"
+  ],
+  "roles_defaults": {
+    "security_review": {
+      "enabled": true,
+      "agent": "security-reviewer",
+      "triggers": [
+        "**/auth/**",
+        "**/*auth*",
+        "**/*login*",
+        "**/*session*",
+        "**/*token*",
+        "**/*crypt*",
+        "**/*secret*",
+        "**/*password*",
+        "**/*.tf",
+        "**/Dockerfile",
+        "**/compose.yaml",
+        "**/docker-compose*.yml",
+        ".github/workflows/**",
+        "**/requirements*.txt",
+        "**/package.json",
+        "**/pyproject.toml",
+        "**/go.mod",
+        "**/pom.xml",
+        "**/*.sql",
+        "**/iam*",
+        "**/k8s/**",
+        "**/helm/**"
+      ]
+    }
+  }
+}

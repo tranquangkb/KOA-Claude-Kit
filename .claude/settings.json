@@ -1,0 +1,101 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(./data/golden/**)",
+      "Edit(./tests/fixtures/**)",
+      "Edit(./gates/**)",
+      "Read(./.env)",
+      "Read(./secrets/**)",
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Edit(.claude/hooks/**)",
+      "Write(.claude/hooks/**)",
+      "Read(./node_modules/**)",
+      "Read(./**/node_modules/**)",
+      "Read(./.venv/**)",
+      "Read(./venv/**)",
+      "Read(./dist/**)",
+      "Read(./build/**)",
+      "Read(./target/**)",
+      "Read(./coverage/**)",
+      "Read(./.next/**)",
+      "Read(./.terraform/**)",
+      "Read(./**/*.min.js)",
+      "Read(./**/*.map)"
+    ],
+    "allow": [
+      "Bash(bandit *)",
+      "Bash(bash gates/run_gates.sh *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(gitleaks *)",
+      "Bash(lint-imports)",
+      "Bash(mypy *)",
+      "Bash(npm audit*)",
+      "Bash(pip-audit*)",
+      "Bash(pytest *)",
+      "Bash(python -m pytest *)",
+      "Bash(python tools/cpk/context_budget.py*)",
+      "Bash(python3 -m pytest *)",
+      "Bash(python3 tools/cpk/context_budget.py*)",
+      "Bash(ruff *)",
+      "Bash(semgrep *)",
+      "Bash(trivy *)",
+      "Bash(vulture *)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "network": {
+      "allowedDomains": [
+        "pypi.org",
+        "files.pythonhosted.org"
+      ]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/block_protected.py\"",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_roles.py\"",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gate_on_stop.py\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/gate_on_stop.py\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  },
+  "bashOutputMaxChars": 15000
+}

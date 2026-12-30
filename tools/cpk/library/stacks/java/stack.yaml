@@ -1,0 +1,66 @@
+# Stack java of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Java (Maven or Gradle)",
+  "detect": {
+    "files": [
+      "pom.xml",
+      "build.gradle",
+      "build.gradle.kts"
+    ]
+  },
+  "globs": [
+    "**/*.java",
+    "**/*.kt"
+  ],
+  "commands": {
+    "test": "if [ -f pom.xml ]; then if [ -x mvnw ]; then ./mvnw -q verify; else mvn -q verify; fi; else ./gradlew build; fi"
+  },
+  "clean": {
+    "pmd": "if [ -f mvnw ]; then ./mvnw -q -B pmd:check pmd:cpd-check; else echo 'TODO: add PMD to the Gradle build'; fi"
+  },
+  "needs": [],
+  "allow": [
+    "./mvnw -q verify",
+    "./mvnw -q test",
+    "./mvnw -q -B pmd:check pmd:cpd-check",
+    "./gradlew build",
+    "./gradlew test",
+    "mvn -q verify"
+  ],
+  "role": {
+    "name": "backend-java",
+    "description": "Writes and fixes Java/Kotlin code, with tests."
+  },
+  "sources": [
+    "https://maven.apache.org/guides/introduction/introduction-to-the-standard-directory-layout.html",
+    "https://docs.gradle.org/current/userguide/gradle_wrapper.html"
+  ],
+  "ci": {
+    "setup": [
+      {
+        "uses": "actions/setup-java",
+        "with": {
+          "distribution": "temurin",
+          "java-version": "21",
+          "cache": "maven"
+        }
+      }
+    ],
+    "install": ""
+  },
+  "precommit": [],
+  "worktree_setup": "",
+  "sandbox_domains": [
+    "repo.maven.apache.org",
+    "repo1.maven.org"
+  ],
+  "starter": {
+    "next": [
+      "mvn -N wrapper:wrapper (adds ./mvnw; needs Maven once)"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+{"project": {"name": "inventory-api", "type": "code", "description": "Stock levels and reorder rules for a small warehouse."},
+ "stacks": [{"id": "python", "root": ".", "commands": {"test": "pytest -q", "deploy": "make deploy"}, "guess": false, "why": "pyproject.toml and src/inventory/"}],
+ "packs": ["token", "security"], "protected": [], "measure": "",
+ "claude_md": {"modules": [{"path": "src/inventory", "purpose": "stock model and rules"}], "conventions": ["Errors are exceptions named after the business rule (OutOfStock)."]},
+ "guesses": [], "questions": []}

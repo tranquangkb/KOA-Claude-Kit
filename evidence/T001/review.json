@@ -1,0 +1,14 @@
+{
+  "verdict": "PASS",
+  "reasons": "Changes stay in scope, the new tests cover all 4 date formats, the measurement matches the conclusion.",
+  "issues": [
+    {
+      "file": "src/invoice_reader/fields/date.py",
+      "line": 42,
+      "severity": "low",
+      "problem": "No test for two-digit years",
+      "suggestion": "Add a case 29/12/26"
+    }
+  ],
+  "reviewed_sha": "a1b2c3d4"
+}

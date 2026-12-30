@@ -1,0 +1,78 @@
+# Stack terraform of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Terraform",
+  "detect": {
+    "globs": [
+      "*.tf"
+    ]
+  },
+  "globs": [
+    "**/*.tf",
+    "**/*.tfvars"
+  ],
+  "commands": {
+    "format": "terraform fmt -check -recursive",
+    "lint": "terraform init -backend=false -input=false >/dev/null && terraform validate"
+  },
+  "clean": {
+    "tflint": "need tflint && tflint --recursive"
+  },
+  "needs": [
+    "tflint"
+  ],
+  "allow": [
+    "terraform fmt *",
+    "terraform validate*",
+    "terraform init -backend=false -input=false",
+    "tflint *"
+  ],
+  "role": {
+    "name": "infra",
+    "description": "Writes and fixes infrastructure as code (Terraform, Docker)."
+  },
+  "protect": [
+    "*.tfstate",
+    "*.tfstate.backup"
+  ],
+  "sources": [
+    "https://developer.hashicorp.com/terraform/language/style",
+    "https://developer.hashicorp.com/terraform/cli/code"
+  ],
+  "ci": {
+    "setup": [
+      {
+        "uses": "hashicorp/setup-terraform",
+        "with": {
+          "terraform_wrapper": false
+        }
+      },
+      {
+        "uses": "terraform-linters/setup-tflint"
+      }
+    ],
+    "install": ""
+  },
+  "precommit": [
+    {
+      "id": "terraform-fmt",
+      "entry": "terraform fmt -check",
+      "ext": [
+        "tf",
+        "tfvars"
+      ]
+    }
+  ],
+  "sandbox_domains": [
+    "registry.terraform.io",
+    "releases.hashicorp.com"
+  ],
+  "starter": {
+    "next": [
+      "add the provider the knowledge names to versions.tf, then terraform init -backend=false"
+    ]
+  }
+}

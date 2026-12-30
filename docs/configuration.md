@@ -1,0 +1,104 @@
+# Configuration: stacks, packs, roles, gates, CI, documents
+
+Reference for changing `.claude/roles.yaml`, adding a stack, reading gate results.
+Start here: [README](../README.md). [Tiếng Việt](vi/cau-hinh.md)
+
+## Tech stacks, quality packs and roles
+
+The library is data: each stack is `tools/cpk/library/stacks/<id>/` (`stack.yaml`, `rules.md`, optional `scaffold/`),
+each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$CPK_LIBRARY` > `~/.cpk/` > the Kit's library.
+
+- **Stacks (9), all with starter code:** python, typescript-react, node, go, java, terraform, docker, mql5, docs.
+- **Packs (9):** token, security (default for code), performance, pentest, license, accessibility, observability,
+  reliability, privacy.
+- **Code rules:** `.claude/rules/kit/15-clean-code.md` for every language, `kit/stack-<id>.md` per stack (loaded only
+  when working on that stack's files), `kit/pack-<id>.md` per pack. Your additions go in
+  `.claude/rules/project/stack-<id>.md` (same `paths:` header).
+- **Starter code:** the smallest project that passes the stack's checks (one module, one test), with the project name
+  filled in. `stack.yaml` → `starter.next` lists the commands to run after it (e.g. `npm install`); `starter.generator`
+  is the official generator used only with `--generator`.
+
+### roles.yaml
+
+`.claude/roles.yaml` is the single source (JSON syntax so no YAML library is needed; with PyYAML, plain YAML works):
+
+| Key | Content |
+|---|---|
+| `project` | name, type, measure command, `lang` (language for people) |
+| `stack` | stacks, root folder, file globs, commands for GT-BUILD, GT-CLEAN, coverage |
+| `packs` | packs turned on |
+| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns` |
+| `token` | token and cost caps ([Tokens and cost](operations.md#tokens-and-cost)) |
+| `sandbox` | `enabled`, `allowed_domains` |
+| `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |
+| `shared_write`, `enforce`, `humans` | files every role may edit; hook mode; approver, merger, report recipient |
+
+Run `apply` after a change. Examples: switch the tester's model to sonnet, allow one more command for a role, add a
+folder a role may edit, turn off the sandbox.
+
+### Add a stack
+
+- A language with no library entry (Rust, C#, Kotlin...): init and apply create a skeleton in `.cpk/stacks/<id>/`;
+  GT-BUILD fails on purpose until it has real commands.
+- Type `/cpk-stack`: Claude drafts `stack.yaml`, `rules.md` and optionally `scaffold/` from official sources into
+  `stacks-draft/<id>/`.
+- Once the approver has read it: `python3 tools/cpk/cpk_init.py adopt-stack stacks-draft/rust --target .`, or add
+  `--user` to write it to `~/.cpk/stacks/` for every project (or put a team library in `$CPK_LIBRARY`). Then `apply`.
+
+## Gates
+
+| Gate | Checks | Comes from |
+|---|---|---|
+| GT-IN | the brief has every field and is approved | orchestrator |
+| GT-BUILD | format, lint, typecheck, test, build per stack | stack |
+| GT-CLEAN | complexity, dead code, duplication, dependency direction | stack |
+| GT-COVERAGE | test coverage (default 80%, variable `COV_MIN`) | stack |
+| GT-COMMIT | commit messages (Conventional Commits or `T###:`) | shared |
+| GT-KB | approved knowledge still matches its sources; unsourced and uncovered must-requirements are noted | shared ([koa.md](koa.md)) |
+| GT-MEASURE | the project's measure command | project |
+| GT-CONTEXT | what is always loaded (CLAUDE.md, rules) stays under the token cap | token pack |
+| GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | per pack | packs |
+| GT-GUARD | no protected path changed against `main` | shared |
+| GT-SCOPE | changed files stay in the role's scope | orchestrator |
+| GT-REVIEW | reviewer PASS (and security-reviewer when it ran) | orchestrator |
+| GT-HUMAN | the approver: a task that requires it stops before merging; the approver merges | person |
+
+```bash
+bash gates/run_gates.sh                     # all
+bash gates/run_gates.sh --quick             # skip slow gates
+bash gates/run_gates.sh --task T004 --require GT-BUILD,GT-SEC
+bash gates/run_gates.sh --only GT-CLEAN --stacks python
+bash gates/run_gates.sh --all               # also gates that run only when a task requires them (GT-PENTEST)
+```
+
+Four results: **PASS**, **FAIL**, **NOT_RUN** (tool missing or skipped), **STALE** (evidence or review is for another
+commit than the current one). Only gates under the task's "Required gates" (plus GT-GUARD) fail a task; for those,
+NOT_RUN and STALE count as failures too, and a gate `run_gates.sh` has no command for (e.g. GT-MEASURE before the
+project has a measure command) records NOT_RUN and fails. Before merging, the orchestrator re-reads `summary.md` and
+requires each required gate to PASS for the exact commit being merged. Logs and `summary.md` are in `evidence/<task>/`.
+
+## CI and pre-commit
+
+- `.github/workflows/ci.yml` is generated from roles.yaml: a job that finds changed stacks, one job per stack, one
+  shared job (security, licenses...), and a summary job that prints the gate table. Actions are pinned by commit SHA
+  (`tools/cpk/library/ci-pins.json`); Dependabot updates them. Stacks that cannot run in CI (MQL5) are listed with the reason.
+- `.github/workflows/claude.yml`: calls Claude when `@claude` is mentioned in an issue or PR. Needs the Claude GitHub
+  App (`/install-github-app` in Claude Code) and the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+- Pre-commit: `pipx install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg`. Quick
+  format, lint, secret and commit-message checks; the full check is still `run_gates.sh`.
+
+## Documents, OneDrive and SharePoint
+
+```bash
+pip install "markitdown[pdf,docx,pptx,xlsx]"
+python3 tools/kb/build_kb.py --src "<documents folder>" --source-url-base "<SharePoint link of that folder>"
+```
+
+Converts PDF, Word, Excel, PowerPoint, HTML, CSV and Markdown into Markdown in `kb/sources/`; each file records its
+source, link, date and SHA-256, with the index `kb/INDEX.md`. Later runs convert only new or changed files. Scanned
+PDFs or hard tables: `--engine docling`. `start` runs this for you; `/cpk-kb` runs the whole knowledge flow and first
+asks whether company rules allow copying the documents.
+
+Documents on SharePoint: the simplest way is to sync the library with OneDrive and use that folder (`--docs` with
+`start`). Claude's Microsoft 365 connector and Microsoft's Work IQ MCP need the tenant admin; compared in
+`templates/mcp/README.md`.

@@ -1,0 +1,55 @@
+{
+ "actions": {
+  "actions/checkout": {
+   "tag": "v7.0.1",
+   "sha": "3d3c42e5aac5ba805825da76410c181273ba90b1"
+  },
+  "actions/setup-python": {
+   "tag": "v7.1.0",
+   "sha": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+  },
+  "actions/setup-node": {
+   "tag": "v7.2.0",
+   "sha": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+  },
+  "actions/setup-go": {
+   "tag": "v7.1.0",
+   "sha": "d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
+  },
+  "actions/setup-java": {
+   "tag": "v6.3.0",
+   "sha": "d1374f8ac74474200d16ef8ecee22c7ae7a51880"
+  },
+  "actions/upload-artifact": {
+   "tag": "v7.0.2",
+   "sha": "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+  },
+  "actions/download-artifact": {
+   "tag": "v8.0.2",
+   "sha": "9000827ccba6bdab643e8b6fd33ac0654aef8333"
+  },
+  "hashicorp/setup-terraform": {
+   "tag": "v4.0.1",
+   "sha": "dfe3c3f87815947d99a8997f908cb6525fc44e9e"
+  },
+  "aquasecurity/setup-trivy": {
+   "tag": "v0.3.1",
+   "sha": "81e514348e19b6112ce2a7e3ecbafe19c1e1f567"
+  },
+  "terraform-linters/setup-tflint": {
+   "tag": "v6.3.2",
+   "sha": "6ffdbaa3be476b3431f7275c26966ef32ff60337"
+  },
+  "anthropics/claude-code-action": {
+   "tag": "v1.0.298",
+   "sha": "bbf0250c9672175517039bce8e01e0ec1dfc7b23"
+  }
+ },
+ "tools": {
+  "gitleaks": "8.30.1",
+  "hadolint": "v2.18.0",
+  "lychee": "lychee-v0.25.0",
+  "trivy": "v0.77.0"
+ },
+ "checked": "2026-12-29"
+}

@@ -1,0 +1,132 @@
+# KOA Kit for Claude Code
+
+**Run any project with Claude Code the same safe way: sourced knowledge, a plan, agents per tech stack, and gates with evidence.**
+
+[English](README.md) · [Tiếng Việt](README.vi.md) · Version 0.7.0 · [Apache 2.0](LICENSE) · [Docs](#documentation)
+
+Point the Kit at a folder of documents, or at an existing code base. One command reads it with Claude, turns it into
+knowledge with sources, proposes or detects the tech stack, writes starter code when there is none, installs rules,
+agents and gates, and drafts a plan. People stay in charge of every decision that matters.
+
+> [!NOTE]
+> KOA Kit for Claude Code is a community project, not made or endorsed by Anthropic. "Claude" in the name only says
+> which tool it works with. Every Claude step was tested with a fake Claude,
+> not yet in a real Claude Code session; see [what has not been tried](docs/safety.md#limits-and-what-has-not-been-tried).
+
+## Why KOA Kit
+
+- **No fact without a source.** Requirements, constraints and terms are extracted from your documents and code, each
+  with a quote that a script found in its source (KOA built in). Anything without one goes to `OPEN.md`, not into the plan.
+- **Agents with limits.** One agent role per tech stack, each allowed to edit only its folders; hooks, a sandbox and a
+  read-only reviewer back that up.
+- **Done means evidence.** Gates (build, clean code, coverage, security, knowledge...) write logs per task; a gate that
+  did not run is `NOT_RUN`, never a pass.
+- **People decide.** Knowledge, task briefs, merges and anything sent out wait for the approver named in `roles.yaml`.
+- **Your files stay yours.** The Kit layer is replaced on upgrade; your project layer (CLAUDE.md, your rules, knowledge,
+  plan, tasks, code) is never overwritten.
+
+## Install
+
+**You need:** git, Python 3.9+, and [Claude Code](https://code.claude.com/docs) 2.1.295 or newer, signed in. Linux
+and WSL2 also need `bubblewrap` and `socat` for the sandbox. Optional: `markitdown` to read PDF and Office files.
+
+```bash
+git clone https://github.com/tranquangkb/KOA-Claude-Kit ~/cpk   # or unzip the Kit anywhere
+python3 ~/cpk/tools/cpk/cpk_init.py start --target ../my-project --preview   # look first: writes only kb/sources/ and .cpk/start/
+python3 ~/cpk/tools/cpk/cpk_init.py start --target ../my-project --yes       # apply the preview's answers
+```
+
+<details>
+<summary>Windows, macOS, gate tools and every option</summary>
+
+Windows: work in WSL2 (`wsl --install`), where the sandbox works. Plain Windows runs without a sandbox. macOS needs
+no extra packages. Gate tools per stack (ruff, eslint, gitleaks, trivy...) are optional: a missing one makes its gate
+`NOT_RUN`. All of this, plus every `start` and `init` option, is in [docs/install.md](docs/install.md).
+</details>
+
+Commands and folders keep the Kit's short name `cpk` (`cpk_init.py`, `/cpk-init`, `.cpk/`, `CPK_HOME`), so projects
+installed before the rename keep upgrading as they are.
+
+**Check it worked:**
+
+```bash
+cd ../my-project
+python3 tools/cpk/cpk_init.py check --target .     # lists anything missing; exit code 0 means the Kit is complete
+python3 tools/koa/koa.py check                     # GT-KB PASS: the knowledge matches its sources
+```
+
+## How it works
+
+`start` looks at the folder and picks the flow:
+
+| Your project | Flow |
+|---|---|
+| **Documents only** | documents → knowledge → stack proposed from the knowledge → you confirm → starter code → Kit → plan and draft tasks |
+| **Existing code and documents** | documents and code → knowledge → stack detected from the code → you confirm → Kit (nothing overwritten) → plan with `--plan` |
+
+Then every piece of work follows the same loop:
+
+**Approve knowledge → approve a task → agent works in its own worktree → gates → read-only review → merge → status page**
+
+1. Read `kb/summary.md`, answer `OPEN.md`, approve the knowledge you agree with: `python tools/koa/koa.py approve REQ-001 --by "<name>"`.
+2. Read `PLAN.md` and the draft briefs in `tasks/`; set `status: approved` on the ones to start.
+3. Run a task: `python tools/orchestrator/run_task.py T001`, or work on it in Claude Code.
+4. See progress, gates and cost: `python tools/status/build_status.py`, then open `status/index.html`.
+
+In Claude Code, `/cpk-init` walks through `start` in the chat.
+
+**See it end to end:** [examples/](examples/README.md) has a documents-only project and an existing code base run
+through `start`, with every file the Kit wrote and a script that replays them offline.
+
+## What's inside
+
+| Part | Count | Where |
+|---|---|---|
+| Tech stacks, each with rules, checks and starter code | 9: Python, TypeScript + React, Node, Go, Java, Terraform, Docker, MQL5, docs | `tools/cpk/library/stacks/` |
+| Quality packs | 9: token, security, performance, pentest, license, accessibility, observability, reliability, privacy | `tools/cpk/library/packs/` |
+| Gates | 17 shared names (GT-CHECK replaces GT-BUILD for document projects); results PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/configuration.md](docs/configuration.md#gates) |
+| Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
+| Tools | setup, knowledge (KOA), orchestrator, status page, CI generator | `tools/` |
+| Self-test | 102 cases | `python3 tools/cpk/selftest.py` |
+
+A missing language becomes a skeleton you complete with `/cpk-stack`.
+
+## Updating
+
+```bash
+python3 <new Kit>/tools/cpk/cpk_init.py upgrade --target <project> --dry-run   # see what changes
+python3 <new Kit>/tools/cpk/cpk_init.py upgrade --target <project>
+```
+
+Kit files you edited are backed up to `.cpk/backup/<date>/` before they are replaced. Older installs move to the new
+layout automatically. Details: [docs/install.md](docs/install.md#upgrade-the-kit).
+
+## Documentation
+
+| Need | File |
+|---|---|
+| Two projects run through `start`, with their output | [examples/](examples/README.md) |
+| Install per OS, gate tools, every option, existing installs, upgrading | [docs/install.md](docs/install.md) |
+| The two layers, who edits what, daily work, status page, tokens and cost | [docs/operations.md](docs/operations.md) |
+| Stacks, packs, `roles.yaml`, adding a stack, gates, CI, SharePoint | [docs/configuration.md](docs/configuration.md) |
+| Knowledge (KOA): ids, statuses, quotes, approval, GT-KB | [docs/koa.md](docs/koa.md) |
+| Guard rails, what waits for the approver, troubleshooting, limits | [docs/safety.md](docs/safety.md) |
+| Orchestrator details, testing with a fake Claude | [tools/orchestrator/README.md](tools/orchestrator/README.md) |
+
+## This sample
+
+The project files (CLAUDE.md, project rules, `kb/`, tasks T001–T003, `evidence/`, `state/`, `status/`) are filled in
+for a made-up project, **invoice-reader**, a Python tool that reads PDF invoices into CSV, approved by a made-up
+"Alex". No real data or keys. Installing into a real project copies only the shared parts and generates new project files.
+
+## Contributing
+
+- Run `python3 tools/cpk/selftest.py` before and after a change; add a case for each bug you fix.
+- New stacks: draft them with `/cpk-stack`, from official sources, with starter code that passes the stack's checks.
+- Keep the Kit layer free of project data and personal names; user-facing text in English, with the Vietnamese docs
+  in `docs/vi/` kept in step.
+
+## License
+
+[Apache License 2.0](LICENSE). You may use, change and share the Kit, also commercially, if you keep the license and
+the [NOTICE](NOTICE) file and say which files you changed. The license also grants a patent license from contributors.

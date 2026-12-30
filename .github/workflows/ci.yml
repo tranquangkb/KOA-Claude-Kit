@@ -1,0 +1,115 @@
+# CI of invoice-reader. Kit layer: generated from .claude/roles.yaml by cpk_init (tools/cpk/ci_gen.py);
+# edit roles.yaml or the stack library, then run `python tools/cpk/cpk_init.py apply --target .`.
+# Changing this file needs the approver (Alex). Same commands as on the machine: each job calls gates/run_gates.sh. Actions pinned by commit SHA.
+name: KOA Kit gates
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHON: python3
+  COV_MIN: "80"
+  BASE_REF: origin/${{ github.base_ref || 'main' }}
+  PR_TITLE: ${{ github.event.pull_request.title }}
+  GITLEAKS_VERSION: "8.30.1"
+  HADOLINT_VERSION: "v2.18.0"
+  LYCHEE_VERSION: "lychee-v0.25.0"
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stacks: ${{ steps.c.outputs.stacks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: c
+        run: python3 tools/cpk/ci_changes.py --base "${{ github.event.pull_request.base.sha || github.event.before }}" >> "$GITHUB_OUTPUT"
+  stack:
+    needs: changes
+    if: needs.changes.outputs.stacks != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.changes.outputs.stacks) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.stack == 'python'
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: "Install tools for Python"
+        if: matrix.stack == 'python'
+        run: |
+          pip install ruff vulture import-linter pytest pytest-cov bandit pip-audit && (pip install -e ".[dev]" || pip install -e . || true)
+      - name: "Stack gates"
+        run: |
+          bash gates/run_gates.sh --task ci-${{ matrix.stack }} --stacks ${{ matrix.stack }} --only GT-BUILD,GT-CLEAN,GT-SEC
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-${{ matrix.stack }}
+          path: evidence/ci-${{ matrix.stack }}/
+          if-no-files-found: ignore
+  common:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: "v0.77.0"
+          cache: true
+      - name: "Install shared tools"
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | sudo tar -xz -C /usr/local/bin gitleaks
+          pip install semgrep
+      - name: "Gate chung"
+        run: |
+          bash gates/run_gates.sh --task ci-common --stacks common --only GT-CLEAN,GT-COMMIT,GT-KB,GT-CONTEXT,GT-SEC,GT-GUARD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-common
+          path: evidence/ci-common/
+          if-no-files-found: ignore
+  summary:
+    needs: [changes, common, stack]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: evidence-*
+          path: evidence-ci
+      - name: "Gather gate results"
+        run: |
+          python3 tools/cpk/ci_summary.py evidence-ci --out evidence/ci >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cpk-evidence
+          path: evidence/ci/

@@ -1,0 +1,233 @@
+# Project layer: the source of truth for tech stacks, quality packs and roles. Edit, then run
+#   python tools/cpk/cpk_init.py apply --target .
+# to regenerate the Kit layer (agents, Kit rules, gates, permissions); apply also adds stacks that appear in the repo.
+# Kept as JSON (also valid YAML) so scripts read it without libraries; with PyYAML installed, plain YAML works too.
+# project: name, type, lang (language for people: en, vi...); measure = measure command; build = GT-BUILD command
+#   replacing the one built from the stacks (if needed); coverage_min = GT-COVERAGE threshold.
+# stack: each technology, its root folder, its files (paths), commands for GT-BUILD, clean for GT-CLEAN,
+#   needs = tools to install. Stack templates come from the library (tools/cpk/library, ~/.cpk, the project's .cpk).
+# packs: quality packs on (token, security, performance, pentest, license, accessibility, observability,
+#   reliability, privacy); each adds rules, a gate and sometimes a role.
+# agents: roles; write = folders it may edit, tools, model = haiku | sonnet | opus | inherit,
+#   effort = low | medium | high | xhigh | max, max_turns, allow = Bash commands it may run.
+# token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
+#   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
+# sandbox: enabled = Claude Code sandbox for the orchestrator's unattended runs (macOS, Linux, WSL2):
+#   Bash writes only to the role's folders, network only to allowed_domains (package registries). Windows: use WSL2.
+# security_review: the orchestrator calls security-reviewer when changed files match triggers (security pack on).
+# shared_write: files every role may edit (tried ideas, open items).
+# enforce: the hook .claude/hooks/enforce_roles.py blocks a role writing outside "write". main_session = allow | read_only
+#   for a session with no role (a person is there); unknown_role = read_only | allow for subagents not listed here.
+# humans: approver approves (GT-HUMAN, knowledge, task briefs), merger merges into main, report_to gets reports.
+{
+  "project": {
+    "name": "inventory-api",
+    "type": "code",
+    "lang": "en"
+  },
+  "stack": [
+    {
+      "id": "python",
+      "name": "Python",
+      "root": ".",
+      "paths": [
+        "**/*.py"
+      ],
+      "commands": {
+        "format": "ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
+        "lint": "ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
+        "test": "pytest -q"
+      },
+      "clean": {
+        "complexity": "ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
+        "dead-code": "need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples",
+        "layers": "if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi"
+      },
+      "coverage": "need_py pytest_cov && PYTHONPATH=\"$PWD/src:$PWD${PYTHONPATH:+:$PYTHONPATH}\" python -m pytest -q --cov --cov-report=term-missing:skip-covered --cov-fail-under=${COV_MIN:-80}",
+      "needs": [
+        "ruff"
+      ],
+      "worktree_setup": ""
+    }
+  ],
+  "packs": [
+    "token",
+    "security"
+  ],
+  "agents": [
+    {
+      "name": "backend-python",
+      "description": "Writes and fixes Python code, with pytest tests.",
+      "stacks": [
+        "python"
+      ],
+      "write": [
+        "**/*.py",
+        "tests/**"
+      ],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "Bash"
+      ],
+      "model": "sonnet",
+      "effort": "medium",
+      "max_turns": 40,
+      "allow": [
+        "ruff *",
+        "pytest *",
+        "mypy *",
+        "vulture *",
+        "lint-imports",
+        "bandit *",
+        "pip-audit*",
+        "python -m pytest *",
+        "python3 -m pytest *"
+      ]
+    },
+    {
+      "name": "tester",
+      "description": "Adds tests and runs all gates; edits test folders only.",
+      "stacks": [
+        "python"
+      ],
+      "write": [
+        "tests/**",
+        "**/tests/**",
+        "**/*_test.go",
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/src/test/**"
+      ],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "Bash"
+      ],
+      "model": "haiku",
+      "effort": "low",
+      "max_turns": 25,
+      "allow": [
+        "bandit *",
+        "lint-imports",
+        "mypy *",
+        "pip-audit*",
+        "pytest *",
+        "python -m pytest *",
+        "python3 -m pytest *",
+        "ruff *",
+        "vulture *"
+      ]
+    },
+    {
+      "name": "reviewer",
+      "description": "Reviews one task's changes in a separate session; read-only.",
+      "stacks": [
+        "python"
+      ],
+      "write": [],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "model": "opus",
+      "effort": "high",
+      "max_turns": 20,
+      "allow": [
+        "git diff *",
+        "git log *",
+        "git show *"
+      ],
+      "read_only": true
+    },
+    {
+      "name": "security-reviewer",
+      "description": "Security review of a task's changes per OWASP; read-only.",
+      "read_only": true,
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "model": "opus",
+      "allow": [
+        "git diff *",
+        "git log *",
+        "git show *"
+      ],
+      "stacks": [
+        "python"
+      ],
+      "pack": "security",
+      "write": []
+    }
+  ],
+  "shared_write": [
+    "OPEN.md",
+    "state/TRIED.md"
+  ],
+  "enforce": {
+    "main_session": "allow",
+    "unknown_role": "read_only"
+  },
+  "sandbox": {
+    "enabled": true,
+    "allowed_domains": [
+      "files.pythonhosted.org",
+      "pypi.org"
+    ]
+  },
+  "humans": {
+    "approver": "Sam Lee",
+    "merger": "orchestrator",
+    "report_to": "Sam Lee"
+  },
+  "token": {
+    "claude_md_lines": 200,
+    "always_loaded_tokens": 3000,
+    "trim_lines": 80,
+    "max_turns": 40,
+    "max_budget_usd": 3.0,
+    "task_budget_usd": 10.0,
+    "max_rounds": 3
+  },
+  "security_review": {
+    "enabled": true,
+    "agent": "security-reviewer",
+    "triggers": [
+      "**/auth/**",
+      "**/*auth*",
+      "**/*login*",
+      "**/*session*",
+      "**/*token*",
+      "**/*crypt*",
+      "**/*secret*",
+      "**/*password*",
+      "**/*.tf",
+      "**/Dockerfile",
+      "**/compose.yaml",
+      "**/docker-compose*.yml",
+      ".github/workflows/**",
+      "**/requirements*.txt",
+      "**/package.json",
+      "**/pyproject.toml",
+      "**/go.mod",
+      "**/pom.xml",
+      "**/*.sql",
+      "**/iam*",
+      "**/k8s/**",
+      "**/helm/**"
+    ]
+  }
+}

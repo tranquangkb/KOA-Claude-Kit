@@ -1,0 +1,7 @@
+# Dependabot opens a PR when an action in .github/workflows/ has a new version (actions are pinned by commit SHA).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

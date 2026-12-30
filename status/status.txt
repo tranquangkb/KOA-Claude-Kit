@@ -1,0 +1,5 @@
+TASK  STATUS    ROUNDS  GATES                                  REVIEW   COST_USD  REASON
+T002  blocked   3/3     BUILD:STALE MEASURE:STALE GUARD:STALE  NOT_RUN  1.95      Gates failed 3 rounds (total F1 0.86 < 0.93), waiting for O002
+T001  review    2/3     BUILD:PASS MEASURE:PASS GUARD:PASS     PASS     1.90      -
+T003  approved  0/3     BUILD:NOT_RUN MEASURE:NOT_RUN          NOT_RUN  0.00      -
+waiting for the approver: 2   total cost: 3.85 USD   built 2026-12-30 08:02

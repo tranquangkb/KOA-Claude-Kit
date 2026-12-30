@@ -1,0 +1,8 @@
+{"project": {"name": "clinic-booking", "type": "code", "description": "Web booking for a small clinic: patients book, move and cancel appointments; the front desk sees each day."},
+ "stacks": [{"id": "python", "root": "backend", "commands": {}, "guess": false, "why": "an API with a database (CON-001 keeps patient data in the clinic's own database)"},
+            {"id": "typescript-react", "root": "frontend", "commands": {}, "guess": false, "why": "a web booking page that works on a phone (DEC-001, CON-002)"}],
+ "packs": ["token", "security", "privacy", "accessibility"], "protected": [], "measure": "",
+ "claude_md": {"modules": [{"path": "backend", "purpose": "booking API and database"}, {"path": "frontend", "purpose": "booking page and front desk day view"}],
+               "conventions": ["Times are stored in UTC and shown in the clinic's time zone."]},
+ "guesses": ["Assumed one clinic, one time zone."],
+ "questions": [{"field": "packs", "question": "Patient data is personal health data. Keep the privacy pack on?", "suggested": "token,security,privacy,accessibility"}]}

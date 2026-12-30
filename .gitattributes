@@ -1,0 +1,10 @@
+# Keep LF line endings for scripts run by bash and Python, also when cloned on Windows
+# (CRLF makes bash fail with $'\r': command not found). Written by cpk_init.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+.claude/hooks/* text eol=lf

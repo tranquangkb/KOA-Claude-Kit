@@ -1,0 +1,651 @@
+#!/usr/bin/env python3
+"""Orchestrator: one task goes coder -> gates (at most 3 repair rounds) -> reviewer -> sequential merge.
+
+Usage: python tools/orchestrator/run_task.py T001
+
+- The coder works in its own worktree `../wt-T###`, branch `task/T###`.
+- Repair rounds continue the coder's own session (`--resume <session_id>`) and repeat the task file,
+  so the agent does not lose its work.
+- Prompts come from templates/prompts/*.md, filled with the scope, protected paths and gates of the task file.
+- The reviewer runs in a separate read-only session (no edit tools) and answers JSON per
+  tools/orchestrator/review_schema.json.
+- Unattended: allowed tools are declared up front with --allowedTools; commands outside the list are refused
+  instead of hanging, and refusals are recorded in the evidence.
+- Claude errors (no JSON, is_error, out of turns, out of budget) are recorded; transient errors are retried once,
+  everything else stops and writes OPEN.md.
+
+Try it on a small task first. `claude -p` uses the Claude account signed in on this machine.
+"""
+from __future__ import annotations
+
+import csv
+import dataclasses
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+STATE = ROOT / "tools/orchestrator/state.json"
+SCHEMA = ROOT / "tools/orchestrator/review_schema.json"
+CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
+
+MAX_ROUNDS = 3          # repair rounds at most
+MAX_TURNS = 40          # turns per claude -p call (roles.yaml token.max_turns overrides)
+MAX_BUDGET_USD = 3.0    # USD per call (roles.yaml token.max_budget_usd overrides)
+TASK_BUDGET_USD = 10.0  # USD per task, summed from state/effort.csv (token.task_budget_usd)
+TRANSIENT_RETRY_WAIT = int(os.environ.get("RETRY_WAIT", "30"))  # seconds to wait before a retry
+
+ROLES = ROOT / ".claude/roles.yaml"   # source of truth for stacks and roles (written by cpk_init.py)
+
+# Tools the coder may use unattended (when there is no roles.yaml). Protected paths stay blocked by hooks and settings.json deny.
+CODER_TOOLS = [
+    "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit",
+    "Bash(pytest *)", "Bash(ruff *)", "Bash(python -m invoice_reader *)",
+    "Bash(bash gates/run_gates.sh *)",
+    "Bash(git status *)", "Bash(git diff *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git log *)",
+]
+# The reviewer has no Bash: the orchestrator passes the diff and log as input (git diff --output, -c, --ext-diff can write files).
+REVIEW_TOOLS = ["Read", "Grep", "Glob"]
+REVIEW_DIFF_MAX = 200_000  # max diff characters passed in; longer diffs are cut with a note
+ORCH_GATES = {"GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN"}  # gates the orchestrator handles itself, not in run_gates.sh
+MIN_CLAUDE = (2, 1, 295)  # the hooks' onFailure needs this version or newer
+EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
+
+
+# ---------- helpers ----------
+
+def sh(cmd, cwd=ROOT, check=True):
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise SystemExit(f"Error: {' '.join(map(str, cmd))}\n{r.stdout}\n{r.stderr}")
+    return r
+
+
+def now():
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def update_state(task, **fields):
+    st = json.loads(STATE.read_text()) if STATE.exists() else {"tasks": {}}
+    st.setdefault("tasks", {}).setdefault(task, {}).update(fields)
+    st["updated"] = now()
+    STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n")
+
+
+def approver() -> str:
+    """The approver's name from roles.yaml (humans.approver)."""
+    try:
+        return load_roles().get("humans", {}).get("approver") or "the approver"
+    except Exception:  # noqa: BLE001
+        return "the approver"
+
+
+def open_item(task, text, proposal):
+    text = " ".join(str(text).split()).replace("|", "/")  # one table row, keeps OPEN.md intact
+    with open(ROOT / "OPEN.md", "a", encoding="utf-8") as f:
+        f.write(f"| O-{task} | {dt.date.today()} | {text} | {proposal} | waiting for {approver()} |\n")
+
+
+def stop(task, text, proposal, status="blocked"):
+    open_item(task, text, proposal)
+    update_state(task, status=status, blocked_reason=text)
+    raise SystemExit(f"{task}: {text} (written to OPEN.md)")
+
+
+# ---------- roles from roles.yaml ----------
+
+def load_roles() -> dict:
+    if not ROLES.exists():
+        return {}
+    text = ROLES.read_text(encoding="utf-8")
+    try:
+        import yaml  # type: ignore
+        return yaml.safe_load(text) or {}
+    except ImportError:
+        return json.loads("\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#")))
+
+
+def apply_limits(roles: dict) -> None:
+    global MAX_TURNS, MAX_BUDGET_USD, TASK_BUDGET_USD, MAX_ROUNDS
+    t = roles.get("token", {})
+    MAX_ROUNDS = int(t.get("max_rounds", MAX_ROUNDS))
+    MAX_TURNS = int(t.get("max_turns", MAX_TURNS))
+    MAX_BUDGET_USD = float(t.get("max_budget_usd", MAX_BUDGET_USD))
+    TASK_BUDGET_USD = float(t.get("task_budget_usd", TASK_BUDGET_USD))
+
+
+def spent(task: str) -> float:
+    f = ROOT / "state/effort.csv"
+    if not f.exists():
+        return 0.0
+    return sum(float(r.get("cost_usd") or 0) for r in csv.DictReader(f.open(encoding="utf-8")) if r.get("task") == task)
+
+
+def check_budget(task: str) -> None:
+    used = spent(task)
+    if used >= TASK_BUDGET_USD:
+        stop(task, f"Spent {used:.2f} USD, reaching the cap of {TASK_BUDGET_USD:.2f} USD per task",
+             "See evidence/<task>/claude-runs.jsonl; split the task or raise token.task_budget_usd in roles.yaml")
+
+
+def glob_re(pattern: str) -> re.Pattern:
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out += "(?:.*/)?"; i += 3; continue
+        if pattern.startswith("**", i):
+            out += ".*"; i += 2; continue
+        c = pattern[i]
+        out += "[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)
+        i += 1
+    return re.compile(out + r"\Z")
+
+
+def check_scope(task: str, wt, agent: str, roles: dict) -> None:
+    """GT-SCOPE: every file the task branch changes must be inside the role's write scope (catches writes the hook cannot see)."""
+    ag = next((a for a in roles.get("agents", []) if a["name"] == agent), None)
+    if not ag:
+        return
+    allowed = list(ag.get("write", [])) + list(roles.get("shared_write", [])) + [f"evidence/{task}/**", "state/**"]
+    pats = [glob_re(p) for p in allowed]
+    changed = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
+    out = [f for f in changed if not any(p.match(f) for p in pats)]
+    prot = protected_list()
+    out += [f for f in changed if f not in out and any(f == q.rstrip("/") or f.startswith(q.rstrip("/") + "/") for q in prot)]
+    ev = wt / "evidence" / task  # next to the other gate results, committed with the code
+    ev.mkdir(parents=True, exist_ok=True)
+    with open(ev / "summary.md", "a", encoding="utf-8") as f:
+        f.write(f"GT-SCOPE {'FAIL' if out else 'PASS'}" + (f" ({', '.join(out[:5])})" if out else "") + "\n")
+    if out:
+        stop(task, f"Role {agent} changed files outside its scope: {', '.join(out[:5])}", "Check the task branch diff; widen the scope in roles.yaml if it must be wider")
+
+
+SENSITIVE_DEFAULT = ["**/auth/**", "**/*auth*", "**/*login*", "**/*session*", "**/*token*", "**/*crypt*",
+                     "**/*secret*", "**/*password*", "**/*.tf", "**/Dockerfile", "**/compose.yaml", "**/docker-compose*.yml",
+                     ".github/workflows/**", "**/requirements*.txt", "**/package.json", "**/pyproject.toml", "**/go.mod",
+                     "**/pom.xml", "**/*.sql", "**/iam*", "**/k8s/**", "**/helm/**"]
+
+
+def role_settings(wt, roles: dict, agent: str, task: str) -> dict | None:
+    """Settings passed with --settings for unattended runs: Claude Code's sandbox blocks Bash writes outside the role's
+    scope at the OS level; Edit deny rules block Edit and Write. Windows without WSL2 has no sandbox."""
+    sb = roles.get("sandbox", {})
+    if not sb.get("enabled", False):
+        return None
+    if sys.platform.startswith("win"):
+        print("Warning: Windows has no Claude Code sandbox; run the orchestrator in WSL2 to get this layer.")
+        return None
+    ag = next((a for a in roles.get("agents", []) if a["name"] == agent), {})
+    wt = pathlib.Path(wt).resolve()
+    keep = {"OPEN.md", "state", "evidence", ".git"}
+    prefixes = set()
+    for w in ag.get("write", []) + roles.get("shared_write", []):
+        head = w.split("/")[0]
+        if "*" in head:
+            prefixes = None  # patterns like **/*.py: no folder-level block, only protected paths
+            break
+        prefixes.add(head)
+    deny = []
+    if prefixes is not None:
+        deny += [str(p) for p in wt.iterdir() if p.name not in keep and p.name not in prefixes]
+    prot = ROOT / ".claude/protected-paths.txt"
+    for line in (prot.read_text(encoding="utf-8").splitlines() if prot.exists() else []):
+        line = line.strip()
+        if line and not line.startswith("#") and "*" not in line:
+            deny.append(str(wt / line.rstrip("/")))
+    deny = sorted(set(deny))
+    git_dir = sh(["git", "rev-parse", "--git-common-dir"], cwd=wt, check=False).stdout.strip()
+    allow = [str((wt / git_dir).resolve())] if git_dir else []
+    return {
+        "sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+                    "autoAllowBashIfSandboxed": False,
+                    "filesystem": {"denyWrite": deny, "allowWrite": allow},
+                    "network": {"allowedDomains": sb.get("allowed_domains", [])}},
+        "permissions": {"deny": [f"Edit(/{d}/**)" if pathlib.Path(d).is_dir() else f"Edit(/{d})" for d in deny]},
+    }
+
+
+def sensitive_changes(wt, roles: dict) -> list[str]:
+    """Files changed by the task branch that match security_review.triggers (or the default list)."""
+    cfg = roles.get("security_review", {})
+    pats = [glob_re(p) for p in cfg.get("triggers", SENSITIVE_DEFAULT)]
+    changed = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
+    return [f for f in changed if any(p.match(f) for p in pats)]
+
+
+def protected_list() -> list[str]:
+    """Protected paths read from main (trusted), not from the worktree the agent can edit."""
+    f = ROOT / ".claude/protected-paths.txt"
+    lines = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    return [x.strip() for x in lines if x.strip() and not x.strip().startswith("#")] or [
+        "gates/", ".claude/", "tools/", ".github/workflows/", "templates/prompts/", "CLAUDE.md", ".mcp.json"]
+
+
+def changed_files(wt) -> list[str]:
+    """Files the task branch changed against main, plus uncommitted and untracked files."""
+    out = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
+    for line in sh(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt, check=False).stdout.splitlines():
+        path = line[3:].split(" -> ")[-1].strip().strip('"')
+        if path:
+            out.append(path)
+    return sorted(set(out))
+
+
+def work_state(wt) -> str:
+    """Worktree fingerprint: last commit, changed files and their content; different after a call = the agent changed something."""
+    st = sh(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt, check=False).stdout
+    st = "\n".join(l for l in st.splitlines() if "evidence/" not in l)
+    diff = sh(["git", "diff", "HEAD", "--", ".", ":(exclude)evidence"], cwd=wt, check=False).stdout
+    return sh(["git", "rev-parse", "HEAD"], cwd=wt, check=False).stdout + st + str(hash(diff))
+
+
+def guard_protected(task: str, wt, who: str, record: bool = True) -> None:
+    """Stop before gates or merge if the branch touches a protected path: gates run scripts from the worktree,
+    so an agent that could edit gates/ or tools/ would be writing its own checks."""
+    prot = protected_list()
+    hit = [f for f in changed_files(wt) if any(f == p.rstrip("/") or f.startswith(p.rstrip("/") + "/") for p in prot)]
+    ev = wt / "evidence" / task
+    ev.mkdir(parents=True, exist_ok=True)
+    if record or hit:  # after the evidence commit, write only on failure so the worktree stays clean for the rebase
+        with open(ev / "summary.md", "a", encoding="utf-8") as f:
+            f.write(f"GT-GUARD-ORCH {'FAIL' if hit else 'PASS'}" + (f" ({', '.join(hit[:5])})" if hit else "") + "\n")
+    if hit:
+        stop(task, f"{who} touched protected paths: {', '.join(hit[:5])}",
+             f"Not merged. Check the task branch diff; changes to protected paths are made by {approver()} on main by hand")
+
+
+def bash_bin() -> str:
+    """Bash for the gates. Windows: Git Bash, never the WSL bash.exe in System32."""
+    if not sys.platform.startswith("win"):
+        return "bash"
+    cands = [os.environ.get("CPK_BASH", "")]
+    git = shutil.which("git")
+    if git:
+        g = pathlib.Path(git).resolve()
+        cands += [str(g.parent.parent / "bin" / "bash.exe"), str(g.parent.parent.parent / "bin" / "bash.exe")]
+    cands += [r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash") or ""]
+    for c in cands:
+        if c and pathlib.Path(c).exists() and "system32" not in c.lower() and "windowsapps" not in c.lower():
+            return c
+    raise SystemExit("Git Bash not found. Install Git for Windows or set CPK_BASH to Git's bash.exe.")
+
+
+def check_claude_version() -> None:
+    """Older versions ignore unknown keys such as onFailure: a failing hook would let the command through. Require a minimum."""
+    if os.environ.get("CLAUDE_BIN"):
+        return  # fake Claude in tests
+    r = subprocess.run([CLAUDE, "--version"], capture_output=True, text=True)
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", r.stdout)
+    if not m or tuple(int(x) for x in m.groups()) < MIN_CLAUDE:
+        raise SystemExit(f"Claude Code {'.'.join(map(str, MIN_CLAUDE))} or newer is needed (found: {r.stdout.strip() or 'unknown'}). "
+                         "Run: claude update")
+
+
+def required_gates_passed(task: str, wt, gates: str) -> list[str]:
+    """Re-read summary.md: every gate the task requires (except the orchestrator's own) must PASS in a run for this exact commit."""
+    f = wt / "evidence" / task / "summary.md"
+    text = f.read_text(encoding="utf-8") if f.exists() else ""
+    sha = code_sha(wt)
+    blocks = [b for b in text.split("## ") if b.strip()]
+    last = next((b for b in reversed(blocks) if f"sha={sha}" in b.splitlines()[0]), "")
+    bad = []
+    for g in (x.strip() for x in gates.split(",") if x.strip()):
+        if g in ORCH_GATES:
+            continue
+        if not re.search(rf"^{re.escape(g)} PASS\b", last, re.M):
+            bad.append(g)
+    return bad
+
+
+def setup_worktree(wt, roles: dict) -> None:
+    """Run the stack's setup command in a new worktree (e.g. npm ci), because a worktree has no node_modules."""
+    for st in roles.get("stack", []):
+        cmd = st.get("worktree_setup")
+        if cmd:
+            d = wt if st["root"] == "." else wt / st["root"]
+            subprocess.run(cmd, shell=True, cwd=d, capture_output=True, text=True)
+
+
+def pick_agent(owner: str, roles: dict) -> tuple[str, list[str]]:
+    """Role for the task: the brief's owner if roles.yaml has it, else the first code-writing role.
+    Returns the role name and the tools declared up front for claude -p."""
+    agents = {a["name"]: a for a in roles.get("agents", [])}
+    writers = [a for a in agents.values() if not a.get("read_only") and a["name"] != "tester"]
+    ag = agents.get(owner) or (writers[0] if writers else None)
+    if not ag:
+        return owner or "coder", CODER_TOOLS
+    tools = [t for t in ag.get("tools", []) if t != "Bash"]
+    tools += [f"Bash({a})" for a in ag.get("allow", [])]
+    tools += ["Bash(bash gates/run_gates.sh *)", "Bash(git status *)", "Bash(git diff *)", "Bash(git add *)",
+              "Bash(git commit *)", "Bash(git log *)"]
+    return ag["name"], list(dict.fromkeys(tools))
+
+
+# ---------- reading the task file ----------
+
+@dataclasses.dataclass
+class Brief:
+    path: pathlib.Path
+    task_id: str
+    title: str
+    status: str
+    goal: str
+    allowed: str
+    forbidden: str
+    gates: str
+    acceptance: str
+    deliverables: str
+    owner: str
+
+
+# Brief headings: English (default template) or Vietnamese (older briefs and the Vietnamese template).
+HEADINGS = {"objective": ("Objective", "Mục tiêu"), "phases": ("Lifecycle phases", "Giai đoạn"),
+            "scope": ("Scope", "Phạm vi"), "evidence": ("Evidence", "Bằng chứng đã có"),
+            "workflow": ("Workflow", "Cách làm"), "deliverables": ("Deliverables", "Đầu ra"),
+            "acceptance": ("Acceptance", "Nghiệm thu"), "gates": ("Required gates", "Gate phải qua"),
+            "conditions": ("Pass conditions", "Điều kiện đạt")}
+
+
+def sections(text: str, level: str = "##") -> dict[str, str]:
+    """Sections by heading, without a trailing part in brackets: "Mục tiêu (objective)" -> "Mục tiêu"."""
+    pat = rf"^{level} (.+?)\n(.*?)(?=^{level} |\Z)"
+    return {re.sub(r"\s*\(.*\)\s*$", "", m.group(1)).strip(): m.group(2).strip()
+            for m in re.finditer(pat, text, re.M | re.S)}
+
+
+def sec_get(sec: dict, key: str) -> str:
+    return next((sec[h] for h in HEADINGS[key] if sec.get(h)), "")
+
+
+def parse_brief(task) -> Brief:
+    """Read a COMPACT_V3 task brief (templates/task-brief.md). A missing required field fails GT-IN."""
+    files = list((ROOT / "tasks").glob(f"{task}-*.md"))
+    if len(files) != 1:
+        raise SystemExit(f"GT-IN: need exactly one file tasks/{task}-*.md, found {len(files)}")
+    path = files[0]
+    text = path.read_text(encoding="utf-8")
+    front = dict(re.findall(r"^(\w+):\s*(.+?)\s*(?:#.*)?$", text.split("---")[1], re.M)) if text.startswith("---") else {}
+    sec = sections(text)
+    sub = sections(sec_get(sec, "acceptance"), "###")
+    scope = sec_get(sec, "scope")
+    allowed = re.search(r"(?:Allowed|Được sửa):\s*(.+)", scope)
+    forbidden = re.search(r"(?:Forbidden|Không được sửa):\s*(.+)", scope)
+    gates = re.findall(r"^-\s*(GT-[A-Z0-9]+)", sec_get(sub, "gates"), re.M)
+    b = Brief(path, front.get("id", task), front.get("title", ""), front.get("status", ""),
+              sec_get(sec, "objective"), allowed.group(1).strip() if allowed else "",
+              forbidden.group(1).strip() if forbidden else "", ", ".join(gates),
+              sec_get(sub, "conditions"), sec_get(sec, "deliverables"), front.get("owner", ""))
+    required = {"title": "title", "goal": "Objective", "allowed": "Scope / Allowed", "gates": "Required gates",
+                "acceptance": "Pass conditions", "deliverables": "Deliverables"}
+    missing = [label for k, label in required.items() if not getattr(b, k)]
+    for key in ("phases", "evidence", "workflow"):
+        if not sec_get(sec, key):
+            missing.append(HEADINGS[key][0])
+    if missing:
+        raise SystemExit(f"GT-IN: the task brief is missing {', '.join(missing)} (COMPACT_V3)")
+    if b.status not in ("approved", "doing"):
+        raise SystemExit(f"GT-IN: {task} has status '{b.status}', needs 'approved' or 'doing'")
+    return b
+
+
+def code_sha(cwd) -> str:
+    """Last commit that changed files outside evidence/: tells whether evidence and review still match the code."""
+    r = sh(["git", "log", "-1", "--format=%H", "--", ".", ":(exclude)evidence"], cwd=cwd, check=False)
+    return r.stdout.strip()
+
+
+def fill(name, **values) -> str:
+    text = (ROOT / "templates/prompts" / f"{name}.md").read_text(encoding="utf-8")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+    return text.format_map(values)
+
+
+# ---------- calling Claude ----------
+
+@dataclasses.dataclass
+class Result:
+    ok: bool
+    text: str = ""
+    structured: dict | None = None
+    session_id: str | None = None
+    cost: float | None = None
+    usage: dict = dataclasses.field(default_factory=dict)
+    duration_ms: int = 0
+    error: str = ""
+    transient: bool = False
+    denials: list = dataclasses.field(default_factory=list)
+
+
+def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits",
+                resume=None, schema=None, settings=None, stdin=None, probe=None) -> Result:
+    cmd = [CLAUDE, "-p", prompt, "--output-format", "json", "--agent", agent,
+           "--permission-mode", mode, "--max-turns", str(MAX_TURNS),
+           "--max-budget-usd", str(MAX_BUDGET_USD), "--allowedTools", ",".join(allowed)]
+    if disallowed:
+        cmd += ["--disallowedTools", ",".join(disallowed)]
+    if resume:
+        cmd += ["--resume", resume]
+    if schema:
+        cmd += ["--json-schema", schema]
+    if settings:
+        cmd += ["--settings", json.dumps(settings)]
+    # CPK_ROLE: used by the enforce_roles.py hook when Claude Code sends no agent_type.
+    # CPK_HOOK_PROBE: the enforce_roles.py hook touches this file on every run, proving the hook really runs.
+    env = {**os.environ, "CPK_ROLE": agent, **({"CPK_HOOK_PROBE": str(probe)} if probe else {})}
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env,
+                       input=stdin if stdin is not None else "")  # never let claude -p wait on the terminal's stdin
+    try:
+        data = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return Result(False, error=f"No readable JSON (exit {r.returncode}): {(r.stdout + r.stderr)[-1500:]}",
+                      transient=True)
+    res = Result(
+        ok=not data.get("is_error") and data.get("subtype", "success") == "success",
+        text=data.get("result") or "",
+        structured=data.get("structured_output"),
+        session_id=data.get("session_id"),
+        cost=data.get("total_cost_usd"),
+        usage=data.get("usage") or {},
+        duration_ms=data.get("duration_ms") or 0,
+        denials=data.get("permission_denials") or [],
+    )
+    if not res.ok:
+        reason = data.get("subtype") or data.get("terminal_reason") or "is_error"
+        res.error = f"{reason}: {res.text[-1500:]}"
+        # Out of turns or budget: no retry; API errors: retry once.
+        res.transient = not str(reason).startswith(("error_max_turns", "error_max_budget"))
+    return res
+
+
+def call_with_retry(*args, **kw) -> Result:
+    res = call_claude(*args, **kw)
+    if not res.ok and res.transient:
+        time.sleep(TRANSIENT_RETRY_WAIT)
+        res = call_claude(*args, **kw)
+    return res
+
+
+def log_run(task, agent, res: Result, outcome):
+    u = res.usage
+    with open(ROOT / "state/effort.csv", "a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow([dt.date.today().isoformat(), task, agent, 1,
+                                (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0)
+                                + (u.get("cache_creation_input_tokens") or 0) if u else "", u.get("output_tokens", ""),
+                                res.cost if res.cost is not None else "",
+                                round(res.duration_ms / 60000, 1), outcome])
+    ev = ROOT / "evidence" / task
+    ev.mkdir(parents=True, exist_ok=True)
+    with open(ev / "claude-runs.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": now(), "agent": agent, "ok": res.ok, "error": res.error,
+                            "session_id": res.session_id, "denials": res.denials,
+                            "summary": res.text[-2000:]}, ensure_ascii=False) + "\n")
+
+
+def run_gates(task, cwd, quick=False, require=""):
+    """A gate under "Required gates" of the brief that records NOT_RUN (missing tool) counts as a failure."""
+    req = ",".join(g.strip() for g in require.split(",") if g.strip())
+    cmd = [bash_bin(), "gates/run_gates.sh", "--task", task] + (["--quick"] if quick else []) + (["--require", req] if req else [])
+    r = sh(cmd, cwd=cwd, check=False)
+    return r.returncode == 0, (r.stdout + r.stderr)[-3000:]
+
+
+def review_input(task: str, wt) -> str:
+    """Diff, commit list and gate summary passed as the reviewer's input (the reviewer has no Bash)."""
+    diff = sh(["git", "diff", "main...HEAD"], cwd=wt, check=False).stdout
+    log = sh(["git", "log", "--oneline", "main..HEAD"], cwd=wt, check=False).stdout
+    if len(diff) > REVIEW_DIFF_MAX:
+        diff = diff[:REVIEW_DIFF_MAX] + f"\n[... diff cut at {REVIEW_DIFF_MAX} characters; read files with Read if needed]\n"
+    summ = wt / "evidence" / task / "summary.md"
+    tail = summ.read_text(encoding="utf-8")[-4000:] if summ.exists() else "(none yet)"
+    return f"# Commits\n{log}\n# Gate summary\n{tail}\n# Diff main...task/{task}\n{diff}"
+
+
+def parse_review(res: Result):
+    data = res.structured
+    if data is None:  # fallback: look for a JSON block in the answer
+        m = re.search(r"\{.*\}", res.text, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else None
+        except json.JSONDecodeError:
+            data = None
+    if not isinstance(data, dict) or data.get("verdict") not in ("PASS", "FAIL"):
+        return None
+    return data
+
+
+# ---------- main flow ----------
+
+def main(task):
+    b = parse_brief(task)
+    common = dict(task_id=b.task_id, title=b.title, brief_path=b.path.relative_to(ROOT).as_posix(),
+                  goal=b.goal, allowed=b.allowed, forbidden=b.forbidden or "(not stated)", gates=b.gates,
+                  acceptance=b.acceptance, deliverables=b.deliverables, max_rounds=MAX_ROUNDS)
+
+    check_claude_version()
+    wt = ROOT.parent / f"wt-{task}"
+    if not wt.exists():
+        sh(["git", "worktree", "add", str(wt), "-b", f"task/{task}", "main"])
+    update_state(task, status="doing", branch=f"task/{task}", worktree=str(wt))
+
+    roles = load_roles()
+    apply_limits(roles)
+    setup_worktree(wt, roles)
+    agent, agent_tools = pick_agent(b.owner, roles)
+    update_state(task, agent=agent)
+    session_id = None
+    log_tail = ""
+    for rnd in range(1, MAX_ROUNDS + 1):
+        if rnd == 1 or session_id is None:
+            prompt = fill("coder", **common)
+        else:
+            prompt = fill("repair", round=rnd, log_tail=log_tail, **common)
+        check_budget(task)
+        probe = ROOT / f".cpk-runs/{task}/hook-probe"
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.unlink(missing_ok=True)
+        before = work_state(wt)
+        res = call_with_retry(prompt, wt, agent=agent, allowed=agent_tools, resume=session_id,
+                              settings=role_settings(wt, roles, agent, task), probe=probe)
+        session_id = res.session_id or session_id
+        update_state(task, rounds=rnd, coder_session=session_id)
+        if not res.ok:
+            log_run(task, agent, res, "claude_error")
+            if res.transient:  # retried and still failing
+                stop(task, f"Claude failed in round {rnd}: {res.error[:120]}", f"See evidence/{task}/claude-runs.jsonl, run again later")
+            if str(res.error).startswith("error_max_budget"):
+                stop(task, f"Reached the cap of {MAX_BUDGET_USD} USD for one run in round {rnd}",
+                     "Split the task or raise token.max_budget_usd in roles.yaml")
+            log_tail = f"The last run stopped because {res.error[:300]}. Continue with what is left."
+            continue  # out of turns or budget: counts as a round, continue in the same session
+        update_state(task, head_sha=code_sha(wt))
+        if work_state(wt) != before and not probe.exists():
+            stop(task, "The agent changed files but the hook did not run (old Claude Code, --bare, or settings not loaded)",
+                 "Run claude --version, check .claude/settings.json; never merge when the hook did not run")
+        guard_protected(task, wt, f"Role {agent}")  # before the gates: gates run scripts from the worktree
+        passed, log_tail = run_gates(task, wt, require=b.gates)
+        log_run(task, agent, res, "gate_pass" if passed else "gate_fail")
+        if passed:
+            break
+    else:
+        stop(task, f"Gates failed {MAX_ROUNDS} rounds", f"See evidence/{task}/")
+
+    check_scope(task, wt, agent, roles)
+
+    # Commit the gate evidence on the branch so the reviewer reads it and it reaches main with the code.
+    sh(["git", "add", f"evidence/{task}"], cwd=wt, check=False)
+    sh(["git", "commit", "-m", f"{task}: gate evidence", "--allow-empty"], cwd=wt, check=False)
+    if sh(["git", "status", "--porcelain"], cwd=wt).stdout.strip():
+        stop(task, "The worktree has uncommitted changes after the gates", "Check the worktree, commit or discard the changes")
+
+    # Reviewer: new read-only session, JSON per schema.
+    check_budget(task)
+    review_prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common)
+    diff_in = review_input(task, wt)
+    res = call_with_retry(review_prompt, wt, agent="reviewer", allowed=REVIEW_TOOLS,
+                          disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(), stdin=diff_in)
+    guard_protected(task, wt, "Reviewer", record=False)
+    review = parse_review(res) if res.ok else None
+    log_run(task, "reviewer", res, review["verdict"].lower() if review else "review_error")
+    record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
+    record["reviewed_sha"] = code_sha(wt)  # a review is valid only for this commit; changed code makes it STALE
+    (ROOT / f"evidence/{task}/review.json").write_text(
+        json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if review is None:
+        stop(task, "The reviewer returned nothing readable", f"See evidence/{task}/review.json")
+    update_state(task, review=review["verdict"])
+    if review["verdict"] != "PASS":
+        stop(task, f"Review FAIL: {review.get('reasons', '')[:120]}", f"Xem evidence/{task}/review.json",
+             status="review_fail")
+
+    # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).
+    sec_agent = roles.get("security_review", {}).get("agent", "security-reviewer")
+    hits = sensitive_changes(wt, roles) if "security" in roles.get("packs", []) else []
+    if hits and roles.get("security_review", {}).get("enabled", True):
+        check_budget(task)
+        sec_prompt = fill("security-reviewer", evidence_dir=f"evidence/{task}/",
+                          sensitive_files=", ".join(hits[:20]), **common)
+        res = call_with_retry(sec_prompt, wt, agent=sec_agent, allowed=REVIEW_TOOLS,
+                              disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(),
+                              stdin=review_input(task, wt))
+        guard_protected(task, wt, "Security-reviewer", record=False)
+        sec = parse_review(res) if res.ok else None
+        log_run(task, sec_agent, res, sec["verdict"].lower() if sec else "review_error")
+        rec = dict(sec or {"error": res.error, "raw": res.text[-3000:]})
+        rec.update(reviewed_sha=code_sha(wt), files=hits)
+        (ROOT / f"evidence/{task}/security-review.json").write_text(
+            json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        update_state(task, security_review=sec["verdict"] if sec else "error")
+        if sec is None or sec["verdict"] != "PASS":
+            stop(task, f"Security review FAIL: {(sec or {}).get('reasons', res.error or '')[:120]}",
+                 f"Xem evidence/{task}/security-review.json", status="review_fail")
+
+    # Sequential merge: rebase onto the latest main, run all gates, then fast-forward.
+    if sh(["git", "rebase", "main"], cwd=wt, check=False).returncode != 0:
+        sh(["git", "rebase", "--abort"], cwd=wt, check=False)
+        stop(task, "Rebase onto main has conflicts", "Resolve the conflicts and run again")
+    update_state(task, head_sha=code_sha(wt))  # the rebase changes commits: the old review becomes STALE, gates run again
+    guard_protected(task, wt, "Branch after rebase", record=False)
+    passed, _ = run_gates(task, wt, require=b.gates)
+    if not passed:
+        stop(task, "Gates failed after rebasing onto main", f"See evidence/{task}/")
+    missing = required_gates_passed(task, wt, b.gates)
+    if missing:
+        stop(task, f"Required gates have not PASSed for this commit: {', '.join(missing)}", f"See evidence/{task}/summary.md")
+    if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")]:
+        stop(task, f"The task requires GT-HUMAN: waiting for {approver()} to approve before the merge",
+             f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only task/{task}", status="waiting_human")
+    sh(["git", "merge", "--ff-only", f"task/{task}"])
+    update_state(task, status="merged", merged_at=now())
+    print(f"{task}: merged into main")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python tools/orchestrator/run_task.py T###")
+    main(sys.argv[1])

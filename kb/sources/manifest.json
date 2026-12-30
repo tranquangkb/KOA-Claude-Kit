@@ -1,0 +1,11 @@
+{
+  "project-docs/project-brief.md": {
+    "sha256": "9bd930effec447d4cc0d95a361e08d71360944eab5352514681f332f36b50bd6",
+    "out": "project-docs__project-brief.md",
+    "source_url": "",
+    "converted_at": "2026-12-30T08:01:47+00:00",
+    "status": "ok",
+    "title": "invoice-reader: project brief (sample document)",
+    "words": 116
+  }
+}

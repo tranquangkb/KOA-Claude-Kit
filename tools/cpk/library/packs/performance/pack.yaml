@@ -1,0 +1,45 @@
+# Quality pack performance of KOA Kit. Turn it on in .claude/roles.yaml ("packs"), then run cpk_init.py apply.
+# gate.common runs at the repo root; gate.per_stack runs in the stack's folder. need <tool> missing -> NOT_RUN.
+# on_demand: the gate runs only when a task brief requires it (--require) or with run_gates.sh --all.
+{
+  "name": "Performance",
+  "description": "Performance budgets, benchmarks against a baseline, profiling guidance, load tests outside production.",
+  "default_for": [],
+  "gate": {
+    "name": "GT-PERF",
+    "full_only": true,
+    "common": [
+      "\"${PYTHON:-python3}\" tools/cpk/run_checks.py perf/budgets.yaml --gate GT-PERF"
+    ]
+  },
+  "files": {
+    "perf/budgets.yaml": "budgets.yaml"
+  },
+  "protect": [
+    "perf/budgets.yaml"
+  ],
+  "agent": {
+    "name": "perf-reviewer",
+    "description": "Checks a task's changes against the performance budget; read-only.",
+    "read_only": true,
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash"
+    ],
+    "model": "sonnet",
+    "allow": [
+      "git diff *",
+      "git log *",
+      "git show *"
+    ],
+    "body": "Review the diff against `.claude/rules/kit/pack-performance.md`: loops and queries on hot paths, N+1, blocking I/O, memory, caching.\nRead the GT-PERF results and compare with `perf/budgets.yaml`. Return PASS or FAIL with the measurements."
+  },
+  "allow": [
+    "k6 run *",
+    "pytest --benchmark*",
+    "npx size-limit*",
+    "go test -bench*"
+  ]
+}

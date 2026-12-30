@@ -1,0 +1,176 @@
+{
+  "title": "cpk-proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stacks",
+    "packs",
+    "protected",
+    "measure",
+    "claude_md",
+    "guesses",
+    "questions"
+  ],
+  "properties": {
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "code",
+            "doc"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        }
+      }
+    },
+    "stacks": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "root",
+          "commands",
+          "guess",
+          "why"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "root": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "commands": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "guess": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "packs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 9
+    },
+    "protected": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120
+      },
+      "maxItems": 20
+    },
+    "measure": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "claude_md": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modules",
+        "conventions"
+      ],
+      "properties": {
+        "modules": {
+          "type": "array",
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "purpose"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "purpose": {
+                "type": "string",
+                "maxLength": 160
+              }
+            }
+          }
+        },
+        "conventions": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "guesses": {
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "question",
+          "suggested"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "suggested": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  }
+}

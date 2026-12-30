@@ -1,0 +1,23 @@
+# Quality pack accessibility of KOA Kit. Turn it on in .claude/roles.yaml ("packs"), then run cpk_init.py apply.
+# gate.common runs at the repo root; gate.per_stack runs in the stack's folder. need <tool> missing -> NOT_RUN.
+# on_demand: the gate runs only when a task brief requires it (--require) or with run_gates.sh --all.
+{
+  "name": "Accessibility (a11y)",
+  "description": "Web UI meets WCAG 2.2 level AA.",
+  "default_for": [],
+  "applies_to": [
+    "typescript-react"
+  ],
+  "gate": {
+    "name": "GT-A11Y",
+    "full_only": true,
+    "per_stack": {
+      "typescript-react": [
+        "need npx && npx playwright test --grep @a11y"
+      ]
+    }
+  },
+  "allow": [
+    "npx playwright test *"
+  ]
+}

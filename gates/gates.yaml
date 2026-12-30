@@ -1,0 +1,64 @@
+# Gates of invoice-reader. Kit layer: generated from .claude/roles.yaml by cpk_init; gate names are shared by every KOA Kit project.
+# One source for the machine (gates/run_gates.sh), pre-commit and CI (.github/workflows/ci.yml).
+# Changing gates needs the approver (Alex). A gate whose tool is missing records NOT_RUN; a gate listed
+# under "Required gates" of a task brief counts NOT_RUN as a failure.
+
+GT-IN:
+  check: "task status == approved; the brief has the 7 COMPACT_V3 fields (templates/task-brief.md)"
+GT-BUILD:
+  what: "format, lint, typecheck, test, build of every stack"
+  run:
+    - "[python] ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && pytest -q"
+  when: "every run"
+  ci: yes
+GT-CLEAN:
+  what: "complexity, dead code, duplication, dependency direction between modules"
+  run:
+    - "[python] ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples ."
+    - "[python] need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples"
+    - "[python] if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi"
+    - "[common] need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 --ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**' ."
+  when: "every run"
+  ci: yes
+GT-COMMIT:
+  what: "commit and PR titles follow Conventional Commits"
+  run:
+    - "[common] \"${PYTHON:-python3}\" tools/cpk/check_commit_msg.py --range \"${BASE_REF:-main}..HEAD\""
+  when: "every run"
+  ci: yes
+GT-KB:
+  what: "knowledge (KOA): approved items still match their sources; must-requirements tracked"
+  run:
+    - "[common] \"${PYTHON:-python3}\" tools/koa/koa.py check"
+  when: "every run"
+  ci: yes
+GT-MEASURE:
+  what: "measured against the baseline"
+  run:
+    - "[common] python -m invoice_reader.eval --set data/golden --out evidence/${TASK:-adhoc}/measure.json"
+  when: "full run"
+  ci: no
+GT-CONTEXT:
+  what: "Small context, model per role, turn and cost caps for unattended runs, long output filtered."
+  run:
+    - "[common] \"${PYTHON:-python3}\" tools/cpk/context_budget.py"
+  when: "every run"
+  ci: yes
+GT-SEC:
+  what: "Secure code per OWASP, secret scanning, SAST, vulnerable dependencies, infrastructure config, SBOM."
+  run:
+    - "[common] need gitleaks && gitleaks git --redact --no-banner ."
+    - "[common] need semgrep && semgrep scan --config p/default --error --metrics=off --quiet"
+    - "[common] need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet ."
+    - "[common] need trivy && trivy fs --format cyclonedx --output \"$OUT/sbom.cdx.json\" --quiet ."
+    - "[python] need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb"
+    - "[python] need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; else pip-audit .; fi"
+  when: "full run"
+  ci: yes
+GT-GUARD:
+  run: "no change to files in .claude/protected-paths.txt compared with the base branch"
+GT-REVIEW:
+  who: "reviewer agent, separate read-only session; plus security-reviewer when the security pack is on"
+GT-HUMAN:
+  who: "Alex"
+  when: ["change rules or protected paths", "set a baseline", "change a gate", "send anything outside", "approve knowledge items (kb/)", "approve task briefs"]

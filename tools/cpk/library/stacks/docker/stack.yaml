@@ -1,0 +1,60 @@
+# Stack docker of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Docker",
+  "detect": {
+    "files": [
+      "Dockerfile",
+      "compose.yaml",
+      "docker-compose.yml"
+    ]
+  },
+  "globs": [
+    "**/Dockerfile",
+    "**/compose.yaml",
+    "**/docker-compose.yml",
+    "**/.dockerignore"
+  ],
+  "commands": {
+    "lint": "docker build --check ."
+  },
+  "clean": {
+    "hadolint": "need hadolint && find . -name Dockerfile -not -path './node_modules/*' -exec hadolint {} +"
+  },
+  "needs": [
+    "hadolint"
+  ],
+  "allow": [
+    "docker build --check *",
+    "hadolint *"
+  ],
+  "role": {
+    "name": "infra",
+    "description": "Writes and fixes infrastructure as code (Terraform, Docker)."
+  },
+  "sources": [
+    "https://docs.docker.com/build/building/best-practices/"
+  ],
+  "ci": {
+    "setup": [],
+    "install": "sudo curl -sSfL -o /usr/local/bin/hadolint \"https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-Linux-x86_64\" && sudo chmod +x /usr/local/bin/hadolint"
+  },
+  "precommit": [
+    {
+      "id": "hadolint",
+      "entry": "hadolint",
+      "names": [
+        "Dockerfile"
+      ]
+    }
+  ],
+  "sandbox_domains": [],
+  "starter": {
+    "next": [
+      "write the Dockerfile for the app stack (no generic starter)"
+    ]
+  }
+}

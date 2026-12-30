@@ -1,0 +1,114 @@
+Project folder: clinic-booking
+Flow: new project, documents only (no code found)
+
+== 1. Knowledge (KOA): convert documents, extract sourced items
+  Document folders: docs
+New or changed: 2 · unchanged: 0 · not supported: 0 · sources gone: 0
+  ok     docs/meeting-notes-2026-12-10.md
+  ok     docs/requirements.md
+Wrote kb/INDEX.md and kb/sources/manifest.json
+  Claude call cost: $0.00
+Knowledge from the sources:
+  Summary: A web booking system for a small clinic: patients see free 20-minute slots per doctor, book, move or cancel online, get a reminder text, and the front desk sees each day's appointments.
+  constraint: 2 with a source
+  decision: 1 with a source
+  glossary: 1 with a source
+  requirement: 6 with a source, 1 unsourced (go to OPEN.md)
+  Questions: 2 (go to OPEN.md)
+  Dropped or marked: 'Online payment': quote not found in the cited file, marked unsourced
+
+== 2. Tech stack
+  Claude call cost: $0.00
+Proposal for clinic-booking (type code):
+  Description: Web booking for a small clinic: patients book, move and cancel appointments; the front desk sees each day.
+  Stack python in backend: library default commands because an API with a database (CON-001 keeps patient data in the clinic's own database)
+  Stack typescript-react in frontend: library default commands because a web booking page that works on a phone (DEC-001, CON-002)
+  Packs: token, security, privacy, accessibility
+  Guess: Assumed one clinic, one time zone.
+  Question 1 [packs]: Patient data is personal health data. Keep the privacy pack on? (suggested: token,security,privacy,accessibility)
+
+== 3. What will be written
+  kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
+  starter code: python in backend, typescript-react in frontend (existing files kept)
+  the Kit (rules, roles, gates, hooks, CI); project files that already exist get a .cpk-new proposal instead
+  then Claude drafts PLAN.md and draft task briefs in tasks/ (one more Claude call)
+
+Preview only: nothing else written (kb/sources/ and .cpk/start/ hold the converted documents and Claude's answers).
+Apply with: python tools/cpk/cpk_init.py start --target . --yes   (reuses these answers)
+Project folder: clinic-booking
+Flow: new project, documents only (no code found)
+
+== 1. Knowledge (KOA): convert documents, extract sourced items
+  Document folders: docs
+New or changed: 0 · unchanged: 2 · not supported: 0 · sources gone: 0
+Wrote kb/INDEX.md and kb/sources/manifest.json
+  Reusing .cpk/start/knowledge.raw.json (inputs unchanged; --fresh asks Claude again)
+Knowledge from the sources:
+  Summary: A web booking system for a small clinic: patients see free 20-minute slots per doctor, book, move or cancel online, get a reminder text, and the front desk sees each day's appointments.
+  constraint: 2 with a source
+  decision: 1 with a source
+  glossary: 1 with a source
+  requirement: 6 with a source, 1 unsourced (go to OPEN.md)
+  Questions: 2 (go to OPEN.md)
+  Dropped or marked: 'Online payment': quote not found in the cited file, marked unsourced
+
+== 2. Tech stack
+  Reusing .cpk/start/proposal.json (inputs unchanged; --fresh asks Claude again)
+Proposal for clinic-booking (type code):
+  Description: Web booking for a small clinic: patients book, move and cancel appointments; the front desk sees each day.
+  Stack python in backend: library default commands because an API with a database (CON-001 keeps patient data in the clinic's own database)
+  Stack typescript-react in frontend: library default commands because a web booking page that works on a phone (DEC-001, CON-002)
+  Packs: token, security, privacy, accessibility
+  Guess: Assumed one clinic, one time zone.
+  Question 1 [packs]: Patient data is personal health data. Keep the privacy pack on? (suggested: token,security,privacy,accessibility)
+
+== 3. What will be written
+  kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
+  starter code: python in backend, typescript-react in frontend (existing files kept)
+  the Kit (rules, roles, gates, hooks, CI); project files that already exist get a .cpk-new proposal instead
+  then Claude drafts PLAN.md and draft task briefs in tasks/ (one more Claude call)
+
+== 4. Writing
+  python in backend: 4 starter file(s) written
+  typescript-react in frontend: 8 starter file(s) written
+Proposal for clinic-booking (type code):
+  Description: Web booking for a small clinic: patients book, move and cancel appointments; the front desk sees each day.
+  Stack python in backend: library default commands because an API with a database (CON-001 keeps patient data in the clinic's own database)
+  Stack typescript-react in frontend: library default commands because a web booking page that works on a phone (DEC-001, CON-002)
+  Packs: token, security, privacy, accessibility
+  Guess: Assumed one clinic, one time zone.
+  Question 1 [packs]: Patient data is personal health data. Keep the privacy pack on? (suggested: token,security,privacy,accessibility)
+  1 question(s) without an answer: using the suggestion. To answer, add "answer" to the question in proposal.final.json.
+Installed KOA Kit in clinic-booking: project clinic-booking, type code
+  Tech stack: Python (backend), TypeScript + React (frontend)
+  Quality packs: token, security, privacy, accessibility
+  Agent roles: backend-python, frontend-react, tester, reviewer [read-only], security-reviewer [read-only]
+  Gates: GT-BUILD, GT-CLEAN, GT-COVERAGE, GT-COMMIT, GT-KB, GT-CONTEXT, GT-SEC, GT-A11Y, GT-GUARD
+  Approver: Sam Lee; language for people: en
+  Tools missing on this machine (their gates record NOT_RUN): gitleaks, trivy
+  Protected paths: tests/fixtures/, gates/, .cpk/, .claude/, tools/, templates/prompts/, CLAUDE.md, .mcp.json, .pre-commit-config.yaml, .gitattributes, .github/workflows/, .claude/rules/, .claude/hooks/, .claude/settings.json, .claude/protected-paths.txt, .claude/roles.yaml, kb/knowledge.json, kb/sources/
+  Created: 166 files
+  Already there, identical: 0 files
+Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files; run `python tools/cpk/cpk_init.py check --target .`
+  Knowledge: 11 items in kb/knowledge.json; start reading at kb/summary.md
+
+== 5. Plan
+  Claude call cost: $0.00
+  Corrected: task 4: backend/src/ outside what frontend-react may edit (frontend/**); the hook will block it, fix the brief before approving
+  PLAN.md: 2 milestones; draft tasks T001, T002, T003, T004 in tasks/
+
+== Check
+Checked clinic-booking (type code): 24/24 required files present
+  FIX      the sandbox needs bubblewrap and socat on Linux and WSL2 (apt install bubblewrap socat); without them unattended runs stop at once
+  FIX      tools for the gates are not installed here (they record NOT_RUN): gitleaks, trivy
+
+Next steps for the approver (Sam Lee):
+  1. Read kb/summary.md; answer the questions in OPEN.md; approve knowledge items you agree with:
+     python tools/koa/koa.py approve REQ-001 REQ-002 REQ-003 REQ-004 ... --by "Sam Lee"   (python tools/koa/koa.py list shows all)
+  2. Read PLAN.md and the draft briefs (T001, T002, T003, T004); set status: approved in the ones to start.
+  -  (in backend) python -m venv .venv
+  -  (in backend) pip install -e ".[dev]"
+  -  (in frontend) npm install
+  3. Install the tools the gates need (see check above), then: bash gates/run_gates.sh --quick
+  4. Run the first task: python tools/orchestrator/run_task.py T001  (or work on it in Claude Code)
+

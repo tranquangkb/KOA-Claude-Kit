@@ -1,0 +1,33 @@
+# Quick checks before each commit. Kit layer: generated from .claude/roles.yaml by cpk_init. Install: pip install pre-commit &&
+# pre-commit install --hook-type pre-commit --hook-type commit-msg. The full check is still bash gates/run_gates.sh.
+repos:
+  - repo: local
+    hooks:
+      - id: python-ruff-format
+        name: Python ruff-format
+        entry: "ruff format --check"
+        language: system
+        files: "^.*\\.(py)$"
+        exclude: '^(\.claude|tools/(cpk|orchestrator|status|kb))/'
+      - id: python-ruff
+        name: Python ruff
+        entry: "ruff check"
+        language: system
+        files: "^.*\\.(py)$"
+        exclude: '^(\.claude|tools/(cpk|orchestrator|status|kb))/'
+      - id: gitleaks
+        name: secrets (gitleaks)
+        entry: "bash -c 'command -v gitleaks >/dev/null || { echo \"skipped: gitleaks is not installed\"; exit 0; }; gitleaks git --pre-commit --staged --redact --no-banner'"
+        language: system
+        pass_filenames: false
+      - id: context-budget
+        name: always-loaded context (GT-CONTEXT)
+        entry: bash tools/cpk/py.sh tools/cpk/context_budget.py
+        language: system
+        pass_filenames: false
+        files: '^(CLAUDE(\.local)?\.md|\.claude/(CLAUDE\.md|rules/.*|skills/.*/SKILL\.md))$'
+      - id: commit-msg
+        name: commit message (Conventional Commits)
+        entry: bash tools/cpk/py.sh tools/cpk/check_commit_msg.py --file
+        language: system
+        stages: [commit-msg]

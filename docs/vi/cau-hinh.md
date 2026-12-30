@@ -1,0 +1,104 @@
+# Cấu hình: stack, gói, vai, gate, CI, tài liệu
+
+Tra cứu khi đổi `.claude/roles.yaml`, thêm stack, đọc kết quả gate.
+Lối vào: [README](../../README.vi.md). [English](../configuration.md)
+
+## Tech stack, gói chất lượng và vai
+
+Thư viện là dữ liệu: mỗi stack là `tools/cpk/library/stacks/<id>/` (`stack.yaml`, `rules.md`, `scaffold/` nếu có), mỗi
+gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > `$CPK_LIBRARY` > `~/.cpk/` > thư viện của Kit.
+
+- **Stack (9), đều có code nền:** python, typescript-react, node, go, java, terraform, docker, mql5, docs.
+- **Gói (9):** token, security (mặc định cho code), performance, pentest, license, accessibility, observability,
+  reliability, privacy.
+- **Luật code:** `.claude/rules/kit/15-clean-code.md` cho mọi ngôn ngữ, `kit/stack-<id>.md` cho từng stack (chỉ nạp
+  khi làm với file của stack), `kit/pack-<id>.md` cho từng gói. Phần thêm của bạn đặt trong
+  `.claude/rules/project/stack-<id>.md` (cùng phần đầu `paths:`).
+- **Code nền:** dự án nhỏ nhất qua được lệnh kiểm của stack (một module, một test), tên dự án đã điền sẵn.
+  `stack.yaml` → `starter.next` là lệnh chạy sau đó (ví dụ `npm install`); `starter.generator` là trình tạo chính
+  thức, chỉ dùng khi có `--generator`.
+
+### roles.yaml
+
+`.claude/roles.yaml` là nguồn chung (cú pháp JSON để không cần thư viện; có PyYAML thì viết YAML thường được):
+
+| Khóa | Nội dung |
+|---|---|
+| `project` | tên, loại, lệnh đo, `lang` (ngôn ngữ viết cho người) |
+| `stack` | stack, thư mục gốc, mẫu file, lệnh cho GT-BUILD, GT-CLEAN, độ phủ |
+| `packs` | gói đang bật |
+| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns` |
+| `token` | trần token và tiền ([Token và chi phí](van-hanh.md#token-và-chi-phí)) |
+| `sandbox` | `enabled`, `allowed_domains` |
+| `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
+| `shared_write`, `enforce`, `humans` | file mọi vai được sửa; chế độ hook; người duyệt, người gộp, người nhận báo cáo |
+
+Sửa xong chạy `apply`. Ví dụ: đổi model của tester sang sonnet, cho một vai chạy thêm một lệnh, thêm thư mục được
+sửa, tắt sandbox.
+
+### Thêm stack
+
+- Ngôn ngữ chưa có trong thư viện (Rust, C#, Kotlin...): init và apply tự tạo khung trong `.cpk/stacks/<id>/`;
+  GT-BUILD trượt có chủ ý tới khi có lệnh thật.
+- Gõ `/cpk-stack`: Claude soạn `stack.yaml`, `rules.md` và có thể cả `scaffold/` từ nguồn chính thức vào
+  `stacks-draft/<id>/`.
+- Người duyệt đọc xong: `python3 tools/cpk/cpk_init.py adopt-stack stacks-draft/rust --target .`, hoặc thêm `--user`
+  để ghi vào `~/.cpk/stacks/` dùng cho mọi dự án (hoặc đặt thư viện của nhóm ở `$CPK_LIBRARY`). Rồi `apply`.
+
+## Gate
+
+| Gate | Kiểm gì | Nguồn |
+|---|---|---|
+| GT-IN | task brief đủ trường và đã duyệt | orchestrator |
+| GT-BUILD | format, lint, typecheck, test, build của từng stack | stack |
+| GT-CLEAN | độ phức tạp, code chết, lặp code, chiều phụ thuộc | stack |
+| GT-COVERAGE | độ phủ test (mặc định 80%, biến `COV_MIN`) | stack |
+| GT-COMMIT | thông điệp commit (Conventional Commits hoặc `T###:`) | chung |
+| GT-KB | tri thức đã duyệt còn khớp nguồn; mục không nguồn và yêu cầu bắt buộc chưa có task được ghi chú | chung ([koa.md](koa.md)) |
+| GT-MEASURE | lệnh đo của dự án | dự án |
+| GT-CONTEXT | phần luôn nạp (CLAUDE.md, luật) dưới trần token | gói token |
+| GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | theo gói | gói |
+| GT-GUARD | không đụng vùng cấm so với `main` | chung |
+| GT-SCOPE | file đổi nằm trong phạm vi của vai | orchestrator |
+| GT-REVIEW | reviewer PASS (và security-reviewer nếu có chạy) | orchestrator |
+| GT-HUMAN | người duyệt: task đòi gate này thì dừng trước khi gộp; người duyệt tự gộp | người |
+
+```bash
+bash gates/run_gates.sh                     # đủ
+bash gates/run_gates.sh --quick             # bỏ gate chậm
+bash gates/run_gates.sh --task T004 --require GT-BUILD,GT-SEC
+bash gates/run_gates.sh --only GT-CLEAN --stacks python
+bash gates/run_gates.sh --all               # cả gate chỉ chạy khi task đòi (GT-PENTEST)
+```
+
+Bốn kết quả: **PASS**, **FAIL**, **NOT_RUN** (thiếu công cụ hoặc bị bỏ qua), **STALE** (bằng chứng hoặc review gắn với
+commit khác commit hiện tại). Chỉ gate ghi trong "Required gates" của task (cộng GT-GUARD) làm task trượt; với gate đó,
+NOT_RUN và STALE cũng tính là trượt, và gate mà `run_gates.sh` không có lệnh (ví dụ GT-MEASURE khi dự án chưa có lệnh
+đo) ghi NOT_RUN và trượt. Trước khi gộp, orchestrator đọc lại `summary.md` và đòi mỗi gate task đòi phải PASS cho đúng
+commit đang gộp. Log và `summary.md` ở `evidence/<task>/`.
+
+## CI và pre-commit
+
+- `.github/workflows/ci.yml` sinh từ roles.yaml: một job tìm stack có thay đổi, mỗi stack một job, một job chung (bảo
+  mật, giấy phép...), một job tổng hợp in bảng gate. Action ghim theo mã commit (`tools/cpk/library/ci-pins.json`);
+  Dependabot cập nhật. Stack không chạy được trên CI (MQL5) được ghi kèm lý do.
+- `.github/workflows/claude.yml`: gọi Claude khi nhắc `@claude` trong issue hoặc PR. Cần Claude GitHub App
+  (`/install-github-app` trong Claude Code) và secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+- Pre-commit: `pipx install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg`. Kiểm nhanh
+  format, lint, khóa bí mật, thông điệp commit; kiểm đủ vẫn là `run_gates.sh`.
+
+## Tài liệu, OneDrive và SharePoint
+
+```bash
+pip install "markitdown[pdf,docx,pptx,xlsx]"
+python3 tools/kb/build_kb.py --src "<thư mục tài liệu>" --source-url-base "<link SharePoint của thư mục đó>"
+```
+
+Chuyển PDF, Word, Excel, PowerPoint, HTML, CSV, Markdown thành Markdown trong `kb/sources/`; mỗi file ghi nguồn, link,
+ngày, SHA-256, kèm mục lục `kb/INDEX.md`. Lần sau chỉ chuyển file mới hoặc đã đổi. PDF scan hoặc bảng khó:
+`--engine docling`. `start` tự chạy bước này; `/cpk-kb` chạy cả quy trình tri thức và hỏi trước quy định công ty có
+cho chép tài liệu không.
+
+Tài liệu trên SharePoint: cách đơn giản nhất là đồng bộ thư viện bằng OneDrive rồi dùng thư mục đó (`--docs` khi chạy
+`start`). Connector Microsoft 365 của Claude và Work IQ MCP của Microsoft cần admin của tenant; so sánh trong
+`templates/mcp/README.md`.

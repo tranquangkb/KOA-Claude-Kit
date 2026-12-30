@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>invoice-reader · status</title>
+<style>
+:root { --bg:#fff; --fg:#1d1d1f; --muted:#6e6e73; --card:#f5f5f7; --line:#d2d2d7;
+        --good:#1a7f37; --bad:#c62828; --warn:#a15c00; --idle:#6e6e73; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#f2f2f2; --muted:#a1a1a6; --card:#1c1c1e; --line:#333;
+        --good:#4ac26b; --bad:#ff6b6b; --warn:#f0a23b; --idle:#a1a1a6; } }
+* { box-sizing:border-box }
+body { margin:0; padding:16px; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--fg); max-width:960px; margin-inline:auto }
+h1 { font-size:20px; margin:0 0 4px } h2 { font-size:16px; margin:24px 0 8px }
+.muted { color:var(--muted) }
+.bar { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:10px 0 4px }
+.bar span { display:block; height:100%; background:var(--good) }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-top:12px }
+.kpi { background:var(--card); border-radius:10px; padding:10px } .kpi b { display:block; font-size:22px }
+.tasks { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:10px }
+.task { background:var(--card); border-radius:12px; padding:12px }
+.task header { display:flex; justify-content:space-between; align-items:center }
+.title { margin:6px 0 }
+dl { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:0 } dt { color:var(--muted) } dd { margin:0 }
+.chip,.g { display:inline-block; border-radius:999px; padding:1px 8px; font-size:12px; border:1px solid currentColor }
+.good { color:var(--good) } .bad { color:var(--bad) } .warn { color:var(--warn) } .idle { color:var(--idle) }
+.reason { margin:8px 0 0; color:var(--bad) }
+ul { padding-left:18px } li { margin:6px 0 }
+footer { margin-top:24px; font-size:12px }
+</style></head><body>
+<h1>invoice-reader</h1>
+<div class="muted">Approver: Alex · Merges into main: orchestrator · Reports to: Alex</div>
+<div class="muted">Orchestrator updated 2026-12-29 14:00 · STATE.md 2026-12-29 14:00</div>
+<div class="bar"><span style="width:0%"></span></div>
+<div class="muted">0/3 tasks merged (0%) · Blocked: 1 · In review: 1 · Ready to run: 1</div>
+<div class="kpis">
+  <div class="kpi"><b class="bad">2</b>waiting for the approver</div>
+  <div class="kpi"><b>1</b>tasks blocked</div>
+  <div class="kpi"><b>3.85</b>USD spent</div>
+  <div class="kpi"><b>543k</b>tokens used</div>
+  <div class="kpi"><b class="warn">7</b>gates not run or stale</div>
+</div>
+<h2>Waiting for the approver</h2><ul><li><b>O001</b> Do blurry scanned invoices count in the measurement set?<br><span class="muted">Suggestion: A separate set data/golden-scan/, measured on its own</span></li><li><b>O002</b> T002 failed GT-MEASURE 3 times (F1 of total = 0.86 &lt; 0.93)<br><span class="muted">Suggestion: Lower T002&#x27;s threshold to 0.90, or add 10 multi-page invoices to the set</span></li></ul>
+<h2>Task</h2><section class="tasks">
+<article class="task">
+  <header><b>T002</b> <span class="chip bad">Blocked</span></header>
+  <p class="title">Read line items and the total when an invoice spans several pages</p>
+  <dl>
+    <dt>Gate</dt><dd><span class="g warn">BUILD stale</span> <span class="g warn">MEASURE stale</span> <span class="g warn">GUARD stale</span></dd>
+    <dt>Repair rounds</dt><dd>3/3</dd>
+    <dt>Review</dt><dd><span class="g idle">not run</span></dd>
+    <dt>Cost</dt><dd>1.95 USD · 271k tokens · 52 min</dd>
+    <dt>Theo vai</dt><dd>coder 1.95 USD (271k)</dd>
+  </dl>
+  <p class="reason">Gates failed 3 rounds (total F1 0.86 &lt; 0.93), waiting for O002</p>
+</article>
+<article class="task">
+  <header><b>T001</b> <span class="chip warn">In review</span></header>
+  <p class="title">Read several date formats on invoices</p>
+  <dl>
+    <dt>Gate</dt><dd><span class="g good">BUILD</span> <span class="g good">MEASURE</span> <span class="g good">GUARD</span></dd>
+    <dt>Repair rounds</dt><dd>2/3</dd>
+    <dt>Review</dt><dd><span class="g good">PASS</span></dd>
+    <dt>Cost</dt><dd>1.90 USD · 272k tokens · 47 min</dd>
+    <dt>Theo vai</dt><dd>coder 1.42 USD (206k), reviewer 0.48 USD (66k)</dd>
+  </dl>
+  
+</article>
+<article class="task">
+  <header><b>T003</b> <span class="chip idle">Ready to run</span></header>
+  <p class="title">Split VAT per line item</p>
+  <dl>
+    <dt>Gate</dt><dd><span class="g idle">BUILD not run</span> <span class="g idle">MEASURE not run</span></dd>
+    <dt>Repair rounds</dt><dd>-</dd>
+    <dt>Review</dt><dd><span class="g idle">not run</span></dd>
+    <dt>Cost</dt><dd>0.00 USD · 0 tokens · 0 min</dd>
+    <dt>Theo vai</dt><dd>-</dd>
+  </dl>
+  
+</article></section>
+<h2>Recent decisions</h2><ul><li><b>D003</b> At most 3 repair rounds when a gate fails <span class="muted">(2026-12-27)</span></li><li><b>D002</b> The baseline is v0.3.0, F1 of the &quot;total&quot; field = 0.91 <span class="muted">(2026-12-22)</span></li><li><b>D001</b> Measure accuracy on data/golden/ (120 invoices) <span class="muted">(2026-12-20)</span></li></ul>
+<p class="muted">Gates: green passed, red failed, grey not run, yellow stale (evidence bound to another commit than the current code). Not run or stale never counts as passed.</p>
+<footer class="muted">Built 2026-12-30 08:02 from files in the repo. A static page that sends no data anywhere.</footer>
+</body></html>

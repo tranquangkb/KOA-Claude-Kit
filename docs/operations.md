@@ -1,0 +1,113 @@
+# Daily operations
+
+Folder layout and the two layers, who edits what, the work loop, tokens and cost.
+Start here: [README](../README.md). [Tiếng Việt](vi/van-hanh.md)
+
+## Two layers
+
+| Layer | What | On upgrade |
+|---|---|---|
+| **Kit** (base) | `.claude/rules/kit/` (core rules, clean code, stack and pack rules), `.claude/agents/`, `.claude/hooks/`, `.claude/skills/`, `.claude/settings.json`, `gates/`, `templates/`, `tools/`, CI and pre-commit | replaced by the new Kit; an edited file is backed up to `.cpk/backup/<date>/` first |
+| **Project** | `CLAUDE.md`, `.claude/rules/project/` (your rules, protected-path reasons, additions per stack), `.claude/roles.yaml`, `.claude/protected-paths.txt`, `kb/`, `PLAN.md`, `tasks/`, `DECISIONS.md`, `OPEN.md`, `state/`, `evidence/`, your code | never overwritten; a newer Kit proposal is written as `<name>.cpk-new` |
+
+Put your own rules in `.claude/rules/project/` (for example `00-project.md`, or `stack-python.md` with a `paths:`
+header so it loads only for Python files). Don't edit `.claude/rules/kit/`: change `roles.yaml` and run `apply`.
+
+## Folder layout and who edits what
+
+Inside `.claude/` is what Claude Code loads by itself; at the repo root is the project's own material that people read
+too. "Layer" refers to the Kit's 7 layers: 1 rules, 2 sourced knowledge, 3 state, 4 work contracts, 5 agents, skills,
+orchestration, 6 gates and evidence, 7 hand-over.
+
+| File | Layer | Edited by |
+|---|---|---|
+| `CLAUDE.md`, `.claude/rules/project/` | 1. Rules | the approver |
+| `.claude/rules/kit/` | 1. Rules (Kit) | nobody by hand: generated, replaced on upgrade |
+| `.claude/settings.json`, `.claude/hooks/`, `.claude/protected-paths.txt` | 1, 6. Rules, gates | the approver |
+| `.claude/roles.yaml` | tech stack, agent roles, people | the approver |
+| `.claude/agents/*.md` | 5. Agents (generated from roles.yaml) | generated; the approver reviews |
+| `.claude/skills/*/SKILL.md`, `.claude/workflows/` | 5. Skills, workflows | Claude proposes, the approver approves |
+| `.mcp.json` | 5. MCP tools (must be at the root) | the approver |
+| `kb/` | 2. Sourced knowledge | scripts (`build_kb.py`, `koa.py`); the approver approves items |
+| `PLAN.md` | 4. Plan | Claude drafts, the approver edits |
+| `DECISIONS.md`, `OPEN.md` | 3. State | Claude writes, the approver decides |
+| `state/` | 3. State, tried ideas, measurements, cost | orchestrator or Claude |
+| `tasks/` | 4. Work contracts | Claude writes, the approver approves |
+| `gates/` | 6. Gates (generated from roles.yaml) | the approver (changing a gate needs approval) |
+| `evidence/` | 6. Evidence | gates and orchestrator |
+| `templates/`, `templates/prompts/` | 4, 5, 7. Brief, prompt, hand-over templates | Kit |
+| `tools/orchestrator/`, `tools/cpk/`, `tools/koa/`, `tools/kb/`, `tools/status/` | orchestration, setup, knowledge, status | Kit; people run them |
+| `.github/workflows/`, `.pre-commit-config.yaml` | 6. CI | generated; the approver |
+| `agent-memory/` | 3. Agent memory | orchestrator only |
+| `deliverables/` | 7. Output | Claude; the approver approves before anything is sent |
+| `.cpk/` | record of generated files, Kit version, project stacks, `start` cache, backups | scripts |
+
+Default protected paths: `.claude/` (rules, hooks, settings, agents, skills, roles.yaml), `tools/` (orchestrator and the
+scripts gates call), `gates/`, `templates/prompts/`, `CLAUDE.md`, `.mcp.json`, `.pre-commit-config.yaml`,
+`.gitattributes`, `.github/workflows/`, `.cpk/`, `kb/knowledge.json`, `kb/sources/`, plus `--protected`. Reason: an
+agent that can edit these could loosen the rules that check it. The approver changes them by hand on `main`; a task
+branch that touches them is stopped by the orchestrator before the gates and is never merged.
+
+## Daily work
+
+### 1. Knowledge and plan
+
+After `start`, read `kb/summary.md` and `PLAN.md`. Approve knowledge items you agree with
+(`python tools/koa/koa.py approve REQ-001 CON-002 --by "<name>"`), answer `OPEN.md`. When source documents change:
+`python tools/kb/build_kb.py --src <folder>`, `python tools/koa/koa.py extract` then `write` (or `/cpk-kb`).
+More: [koa.md](koa.md).
+
+### 2. Write a task
+
+Approve a draft from `start`, or type `/write-task-brief`, or copy `templates/task-brief.md` to `tasks/T004-name.md`.
+The 7 required fields (COMPACT_V3): objective, lifecycle phases, scope (allowed, forbidden), evidence (cite knowledge
+ids), workflow, deliverables, acceptance (required gates, pass conditions). `owner` is a role in `.claude/roles.yaml`.
+A missing field fails GT-IN. The approver reads it and sets `status: approved`.
+
+### 3. Run a task
+
+```bash
+python3 tools/orchestrator/run_task.py T004
+```
+
+The orchestrator creates worktree `../wt-T004` on branch `task/T004`, calls the `owner` role's agent with `claude -p`
+(sandbox per role when on), runs the gates, sends the log back to the same session on failure (at most `max_rounds`,
+default 3), calls the read-only reviewer, the security-reviewer when sensitive files changed, rebases onto `main`, runs
+all gates again and fast-forwards. A stop at any step writes one row to `OPEN.md` with the evidence path.
+
+Try the flow without spending: `CLAUDE_BIN=/path/to/fake-claude python3 tools/orchestrator/run_task.py T004` (a script
+that prints JSON like `claude -p --output-format json`). Details: `tools/orchestrator/README.md`.
+
+### 4. Work in a session with a person
+
+Open `claude` in the repo. Rules, hooks and protected paths still apply. Use a role as a subagent ("use the
+backend-python agent") or `claude --agent backend-python`. The Stop hook runs the quick gates and keeps the session
+from stopping while they fail. By hand: `bash gates/run_gates.sh --quick --task T004`.
+
+### 5. See the results
+
+`python3 tools/status/build_status.py` builds `status/index.html` (one file, no server) and `status/status.txt`:
+progress, items waiting for the approver, each task with gates, repair rounds, review, tokens and cost per task and
+role, why a task is blocked, the latest 5 decisions. On a phone: download the `status` artifact of the CI job, or run
+`python3 -m http.server -d status 8000` and open the machine's address on the same network.
+
+### 6. Decide
+
+The approver answers the rows in `OPEN.md`; the decision goes to `DECISIONS.md` (Claude records only what was decided).
+
+## Tokens and cost
+
+The `token` block in roles.yaml (token pack):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_turns` | 40 | turn cap per agent call |
+| `max_budget_usd` | 3.0 | cost cap per call |
+| `task_budget_usd` | 10.0 | cap for the whole task; above it the orchestrator stops and writes OPEN.md |
+| `max_rounds` | 3 | repair rounds when gates fail |
+| `claude_md_lines`, `always_loaded_tokens` | 200, 3000 | cap on what is always loaded (GT-CONTEXT) |
+| `trim_lines` | 80 | last lines kept when the output-trimming hook is on |
+
+Also: the tester uses haiku, the reviewer opus; reading `node_modules`, `.venv`, `dist`... is denied; Bash output is
+capped at 15,000 characters. `start` caps each Claude call with `--budget` (default 3 USD) and prints its cost. Cost per
+call is in `state/effort.csv` and `evidence/<task>/claude-runs.jsonl`.

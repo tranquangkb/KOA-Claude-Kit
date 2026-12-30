@@ -1,0 +1,9 @@
+# Performance budgets. Each check is a command; exit 0 means within budget. "target" is a target name in
+# security/targets.yaml, {url} is replaced by its address. Production targets need the approver. Changing this file needs the approver.
+# Kept as JSON (also valid YAML).
+{
+  "checks": [
+    {"name": "TODO-benchmark", "run": "pytest --benchmark-only --benchmark-compare --benchmark-compare-fail=mean:10%"},
+    {"name": "TODO-load", "target": "staging", "run": "k6 run -e BASE_URL={url} perf/load.js"}
+  ]
+}

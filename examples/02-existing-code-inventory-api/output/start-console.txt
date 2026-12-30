@@ -1,0 +1,99 @@
+Project folder: inventory-api
+Flow: existing project, code found: python in .
+
+== 1. Knowledge (KOA): convert documents, extract sourced items
+  Document folders: docs
+New or changed: 1 · unchanged: 0 · not supported: 0 · sources gone: 0
+  ok     docs/business-rules.md
+Wrote kb/INDEX.md and kb/sources/manifest.json
+  Claude call cost: $0.00
+Knowledge from the sources:
+  Summary: inventory-api keeps stock levels for a small warehouse: orders take stock, stock never goes below zero, and low stock creates a reorder request. Manual adjustments are limited to managers.
+  assumption: 1 with a source
+  constraint: 1 with a source, 1 unsourced (go to OPEN.md)
+  module: 1 with a source
+  requirement: 2 with a source
+  Conflicts between sources: 1 (go to OPEN.md)
+  Questions: 1 (go to OPEN.md)
+
+== 2. Tech stack
+  Claude call cost: $0.00
+Proposal for inventory-api (type code):
+  Description: Stock levels and reorder rules for a small warehouse.
+  Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
+  Packs: token, security
+  Dropped: dropped command python.deploy = 'make deploy': make target is not in the Makefile
+
+== 3. What will be written
+  kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
+  the Kit (rules, roles, gates, hooks, CI); project files that already exist get a .cpk-new proposal instead
+
+Preview only: nothing else written (kb/sources/ and .cpk/start/ hold the converted documents and Claude's answers).
+Apply with: python tools/cpk/cpk_init.py start --target . --yes   (reuses these answers)
+Project folder: inventory-api
+Flow: existing project, code found: python in .
+
+== 1. Knowledge (KOA): convert documents, extract sourced items
+  Document folders: docs
+New or changed: 0 · unchanged: 1 · not supported: 0 · sources gone: 0
+Wrote kb/INDEX.md and kb/sources/manifest.json
+  Reusing .cpk/start/knowledge.raw.json (inputs unchanged; --fresh asks Claude again)
+Knowledge from the sources:
+  Summary: inventory-api keeps stock levels for a small warehouse: orders take stock, stock never goes below zero, and low stock creates a reorder request. Manual adjustments are limited to managers.
+  assumption: 1 with a source
+  constraint: 1 with a source, 1 unsourced (go to OPEN.md)
+  module: 1 with a source
+  requirement: 2 with a source
+  Conflicts between sources: 1 (go to OPEN.md)
+  Questions: 1 (go to OPEN.md)
+
+== 2. Tech stack
+  Reusing .cpk/start/proposal.json (inputs unchanged; --fresh asks Claude again)
+Proposal for inventory-api (type code):
+  Description: Stock levels and reorder rules for a small warehouse.
+  Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
+  Packs: token, security
+  Dropped: dropped command python.deploy = 'make deploy': make target is not in the Makefile
+
+== 3. What will be written
+  kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
+  the Kit (rules, roles, gates, hooks, CI); project files that already exist get a .cpk-new proposal instead
+  then Claude drafts PLAN.md and draft task briefs in tasks/ (one more Claude call)
+
+== 4. Writing
+Proposal for inventory-api (type code):
+  Description: Stock levels and reorder rules for a small warehouse.
+  Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
+  Packs: token, security
+Installed KOA Kit in inventory-api: project inventory-api, type code
+  Tech stack: Python (.)
+  Quality packs: token, security
+  Agent roles: backend-python, tester, reviewer [read-only], security-reviewer [read-only]
+  Gates: GT-BUILD, GT-CLEAN, GT-COVERAGE, GT-COMMIT, GT-KB, GT-CONTEXT, GT-SEC, GT-GUARD
+  Approver: Sam Lee; language for people: en
+  Tools missing on this machine (their gates record NOT_RUN): gitleaks, trivy
+  Protected paths: tests/fixtures/, gates/, .cpk/, .claude/, tools/, templates/prompts/, CLAUDE.md, .mcp.json, .pre-commit-config.yaml, .gitattributes, .github/workflows/, .claude/rules/, .claude/hooks/, .claude/settings.json, .claude/protected-paths.txt, .claude/roles.yaml, kb/knowledge.json, kb/sources/
+  Created: 160 files
+  Already there, identical: 0 files
+  Already there, NOT overwritten; proposal saved next to it for a manual merge (1):
+    - .gitignore  ->  .gitignore.cpk-new
+Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files; run `python tools/cpk/cpk_init.py check --target .`
+  Knowledge: 6 items in kb/knowledge.json; start reading at kb/summary.md
+
+== 5. Plan
+  Claude call cost: $0.00
+  PLAN.md: 1 milestones; draft tasks T001, T002 in tasks/
+
+== Check
+Checked inventory-api (type code): 24/24 required files present
+  FIX      the sandbox needs bubblewrap and socat on Linux and WSL2 (apt install bubblewrap socat); without them unattended runs stop at once
+  FIX      tools for the gates are not installed here (they record NOT_RUN): gitleaks, trivy
+  FIX      1 .cpk-new file(s) not merged: .gitignore.cpk-new
+
+Next steps for the approver (Sam Lee):
+  1. Read kb/summary.md; answer the questions in OPEN.md; approve knowledge items you agree with:
+     python tools/koa/koa.py approve CON-001 REQ-001 REQ-002 MOD-001 ... --by "Sam Lee"   (python tools/koa/koa.py list shows all)
+  2. Read PLAN.md and the draft briefs (T001, T002); set status: approved in the ones to start.
+  3. Install the tools the gates need (see check above), then: bash gates/run_gates.sh --quick
+  4. Run the first task: python tools/orchestrator/run_task.py T001  (or work on it in Claude Code)
+

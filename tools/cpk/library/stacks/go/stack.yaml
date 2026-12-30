@@ -1,0 +1,70 @@
+# Stack go of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Go",
+  "detect": {
+    "files": [
+      "go.mod"
+    ]
+  },
+  "globs": [
+    "**/*.go"
+  ],
+  "commands": {
+    "format": "test -z \"$(gofmt -l .)\"",
+    "lint": "go vet ./...",
+    "test": "go test ./..."
+  },
+  "clean": {
+    "static": "need go && go run honnef.co/go/tools/cmd/staticcheck@latest ./...",
+    "complexity": "need go && go run github.com/fzipp/gocyclo/cmd/gocyclo@latest -over 10 ."
+  },
+  "needs": [
+    "go"
+  ],
+  "allow": [
+    "go test *",
+    "go vet *",
+    "go build ./...",
+    "gofmt -l *"
+  ],
+  "role": {
+    "name": "backend-go",
+    "description": "Writes and fixes Go code, with tests."
+  },
+  "sources": [
+    "https://go.dev/doc/effective_go"
+  ],
+  "coverage": "go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | awk -v min=\"${COV_MIN:-80}\" '/^total:/ {sub(\"%\",\"\",$3); if ($3+0 < min) {print \"coverage \" $3 \"% below \" min \"%\"; exit 1}}'",
+  "ci": {
+    "setup": [
+      {
+        "uses": "actions/setup-go",
+        "with": {
+          "go-version-file": "{root}/go.mod",
+          "cache-dependency-path": "{root}/go.sum"
+        }
+      }
+    ],
+    "install": ""
+  },
+  "precommit": [
+    {
+      "id": "gofmt",
+      "entry": "bash -c 'test -z \"$(gofmt -l \"$@\")\" || { gofmt -l \"$@\"; exit 1; }' --",
+      "ext": [
+        "go"
+      ]
+    }
+  ],
+  "sandbox_domains": [
+    "proxy.golang.org",
+    "sum.golang.org"
+  ],
+  "starter": {
+    "next": []
+  }
+}

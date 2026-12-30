@@ -1,0 +1,88 @@
+# Stack node of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Node.js / TypeScript",
+  "detect": {
+    "files": [
+      "package.json"
+    ],
+    "package_lacks": [
+      "react"
+    ]
+  },
+  "globs": [
+    "**/*.ts",
+    "**/*.js",
+    "**/*.mjs"
+  ],
+  "commands": {
+    "lint": "npm run lint",
+    "typecheck": "npx tsc --noEmit",
+    "test": "npm test"
+  },
+  "clean": {
+    "dead-code": "need npx && npx --yes knip --no-progress",
+    "layers": "if ls .dependency-cruiser.* >/dev/null 2>&1; then npx --yes depcruise src; fi"
+  },
+  "needs": [
+    "npx"
+  ],
+  "allow": [
+    "npm test",
+    "npm test -- *",
+    "npm run lint",
+    "npm run build",
+    "npm run typecheck",
+    "npx tsc --noEmit*",
+    "npx eslint *",
+    "npx vitest *",
+    "npx jest *",
+    "npx --yes knip*"
+  ],
+  "role": {
+    "name": "backend-node",
+    "description": "Writes and fixes Node.js/TypeScript code, with tests."
+  },
+  "sources": [
+    "https://www.typescriptlang.org/tsconfig/strict"
+  ],
+  "coverage": "npm test -- --coverage",
+  "ci": {
+    "setup": [
+      {
+        "uses": "actions/setup-node",
+        "with": {
+          "node-version": "22",
+          "cache": "npm",
+          "cache-dependency-path": "{root}/package-lock.json"
+        }
+      }
+    ],
+    "install": "npm ci"
+  },
+  "precommit": [
+    {
+      "id": "eslint",
+      "entry": "npx --no-install eslint --max-warnings 0",
+      "ext": [
+        "ts",
+        "tsx",
+        "js",
+        "jsx",
+        "mjs"
+      ]
+    }
+  ],
+  "worktree_setup": "npm ci --prefer-offline --no-audit --no-fund",
+  "sandbox_domains": [
+    "registry.npmjs.org"
+  ],
+  "starter": {
+    "next": [
+      "npm install"
+    ]
+  }
+}

@@ -1,0 +1,161 @@
+{
+ "koa_version": "3.0.0",
+ "updated": "2026-12-30T08:01:58+00:00",
+ "summary": "invoice-reader reads PDF supplier invoices and exports one CSV row per invoice (number, date, seller, total, VAT) for accounting, on company machines only.",
+ "items": [
+  {
+   "type": "requirement",
+   "title": "Export one CSV row per invoice",
+   "statement": "The tool reads supplier invoices in PDF form and exports one CSV row per invoice",
+   "priority": "must",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "The tool reads supplier invoices in PDF form and exports one CSV row per invoice",
+     "located": true
+    }
+   ],
+   "id": "REQ-001",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  },
+  {
+   "type": "requirement",
+   "title": "Read the invoice date",
+   "statement": "Invoice date: the date the invoice was issued, not the payment date.",
+   "priority": "must",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "Invoice date: the date the invoice was issued, not the payment date.",
+     "located": true
+    }
+   ],
+   "id": "REQ-002",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  },
+  {
+   "type": "requirement",
+   "title": "Read the total including VAT",
+   "statement": "Total: the amount payable, including VAT.",
+   "priority": "must",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "Total: the amount payable, including VAT.",
+     "located": true
+    }
+   ],
+   "id": "REQ-003",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  },
+  {
+   "type": "requirement",
+   "title": "Read the VAT",
+   "statement": "VAT: the total value-added tax on the invoice.",
+   "priority": "should",
+   "confidence": "stated",
+   "status": "candidate",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "VAT: the total value-added tax on the invoice.",
+     "located": true
+    }
+   ],
+   "id": "REQ-004",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true
+  },
+  {
+   "type": "constraint",
+   "title": "Exact money amounts",
+   "statement": "Money amounts must be exact to the cent; rounding errors are not acceptable.",
+   "priority": "unknown",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "Money amounts must be exact to the cent; rounding errors are not acceptable.",
+     "located": true
+    }
+   ],
+   "id": "CON-001",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  },
+  {
+   "type": "constraint",
+   "title": "No outside services",
+   "statement": "no invoice may be sent to an outside service.",
+   "priority": "unknown",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "no invoice may be sent to an outside service.",
+     "located": true
+    }
+   ],
+   "id": "CON-002",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  },
+  {
+   "type": "glossary",
+   "title": "Invoice number",
+   "statement": "Invoice number: the code the seller issues, unique per seller.",
+   "priority": "unknown",
+   "confidence": "stated",
+   "status": "approved",
+   "sources": [
+    {
+     "file": "kb/sources/project-docs__project-brief.md",
+     "sha256": "5de22707d9faacc7c35a30892b3cf8c3780bfbef4547638fb250f2aa3ebb3343",
+     "loc": "",
+     "quote": "Invoice number: the code the seller issues, unique per seller.",
+     "located": true
+    }
+   ],
+   "id": "TERM-001",
+   "extracted_at": "2026-12-30T08:01:57+00:00",
+   "seen_in_last_extract": true,
+   "approved_by": "Alex",
+   "approved_at": "2026-12-30T08:01:58+00:00"
+  }
+ ],
+ "conflicts": [],
+ "questions": []
+}

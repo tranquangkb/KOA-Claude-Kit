@@ -1,0 +1,21 @@
+# Protected paths: one path prefix per line from the repo root. Lines starting with # are comments.
+# Hooks read this file. Keep it in line with "deny" in settings.json. Changing it needs the approver.
+data/golden/
+tests/fixtures/
+gates/
+.claude/rules/
+.claude/settings.json
+.claude/protected-paths.txt
+.github/workflows/
+.cpk/
+.claude/hooks/
+.claude/
+tools/
+templates/prompts/
+CLAUDE.md
+.mcp.json
+.pre-commit-config.yaml
+.gitattributes
+.claude/roles.yaml
+kb/knowledge.json
+kb/sources/

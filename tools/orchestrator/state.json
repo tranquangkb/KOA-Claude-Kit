@@ -1,0 +1,29 @@
+{
+  "updated": "2026-12-29T14:00:00+07:00",
+  "max_parallel": 3,
+  "max_repair_rounds": 3,
+  "tasks": {
+    "T001": {
+      "status": "review",
+      "branch": "task/T001",
+      "worktree": "../wt-T001",
+      "rounds": 2,
+      "coder_session": "00000000-0000-0000-0000-000000000001",
+      "review": "PASS",
+      "head_sha": "a1b2c3d4"
+    },
+    "T002": {
+      "status": "blocked",
+      "branch": "task/T002",
+      "worktree": "../wt-T002",
+      "rounds": 3,
+      "coder_session": "00000000-0000-0000-0000-000000000002",
+      "blocked_reason": "Gates failed 3 rounds (total F1 0.86 < 0.93), waiting for O002",
+      "head_sha": "b2c3d4e5"
+    },
+    "T003": {
+      "status": "approved",
+      "rounds": 0
+    }
+  }
+}

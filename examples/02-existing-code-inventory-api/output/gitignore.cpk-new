@@ -1,0 +1,9 @@
+/status/
+/.claude/worktrees/
+/state/attempts.txt
+__pycache__/
+*.cpk-new
+/.cpk-runs/
+/cpk-proposal.json
+/.cpk/start/
+/.cpk/backup/

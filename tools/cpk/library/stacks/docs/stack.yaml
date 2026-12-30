@@ -1,0 +1,82 @@
+# Stack docs of KOA Kit. Kept as JSON (also valid YAML).
+# detect: how the stack is found in a repo; commands: check commands for GT-BUILD; clean: commands for GT-CLEAN;
+# needs: tools that must be installed (else the gate records NOT_RUN); allow: Bash commands the role may run;
+# role: default agent role; starter: offline starter code in scaffold/ (used by cpk_init start for new projects),
+#   next = commands to run after it, generator = optional official generator (downloads packages, only on request).
+{
+  "name": "Documents and processes (Markdown, BPMN, Office)",
+  "detect": {
+    "globs": [
+      "*.md",
+      "*.bpmn",
+      "*.docx",
+      "*.pptx"
+    ],
+    "only_if_no_code": true
+  },
+  "globs": [
+    "**/*.md",
+    "**/*.bpmn",
+    "deliverables/**"
+  ],
+  "commands": {
+    "lint": "if ls deliverables/*.bpmn >/dev/null 2>&1; then npx bpmnlint deliverables/*.bpmn; fi",
+    "check": "! grep -rIl \"TODO\" deliverables 2>/dev/null"
+  },
+  "clean": {
+    "markdown": "need npx && npx --yes markdownlint-cli2 '**/*.md' '#node_modules' '#kb'",
+    "links": "need lychee && lychee --offline --no-progress --include-fragments './**/*.md'"
+  },
+  "needs": [
+    "lychee",
+    "npx"
+  ],
+  "allow": [
+    "npx bpmnlint *",
+    "npx --yes markdownlint-cli2 *",
+    "lychee *",
+    "python3 tools/kb/build_kb.py *",
+    "python tools/kb/build_kb.py *"
+  ],
+  "role": {
+    "name": "docs-writer",
+    "description": "Writes and fixes documents, processes and BPMN diagrams from the sources in kb/."
+  },
+  "extra_roles": [
+    {
+      "name": "docs-checker",
+      "description": "Checks documents against sources, spelling, diagrams; read-only.",
+      "read_only": true
+    }
+  ],
+  "sources": [
+    "https://www.omg.org/spec/BPMN/2.0/",
+    "https://github.com/bpmn-io/bpmnlint"
+  ],
+  "ci": {
+    "setup": [
+      {
+        "uses": "actions/setup-node",
+        "with": {
+          "node-version": "22"
+        }
+      }
+    ],
+    "install": "curl -sSfL \"https://github.com/lycheeverse/lychee/releases/download/${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz\" | sudo tar -xz -C /usr/local/bin lychee"
+  },
+  "precommit": [
+    {
+      "id": "markdownlint",
+      "entry": "npx --yes markdownlint-cli2",
+      "ext": [
+        "md"
+      ]
+    }
+  ],
+  "sandbox_domains": [
+    "registry.npmjs.org"
+  ],
+  "starter": {
+    "next": []
+  }
+}

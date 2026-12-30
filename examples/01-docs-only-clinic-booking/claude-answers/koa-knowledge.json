@@ -1,0 +1,30 @@
+{"summary": "A web booking system for a small clinic: patients see free 20-minute slots per doctor, book, move or cancel online, get a reminder text, and the front desk sees each day's appointments.",
+ "items": [
+  {"type": "requirement", "title": "See free slots", "statement": "Patients see free slots for each doctor for the next 14 days.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "A patient must be able to see free slots for each doctor for the next 14 days."}]},
+  {"type": "requirement", "title": "Book a slot", "statement": "Patients book a slot with name, phone number and reason for the visit.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "A patient must be able to book a slot with their name, phone number and reason for the visit."}]},
+  {"type": "requirement", "title": "Cancel or move", "statement": "Patients cancel or move an appointment up to 24 hours before it starts.", "priority": "should", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "A patient can cancel or move an appointment up to 24 hours before it starts."}]},
+  {"type": "requirement", "title": "Front desk day view", "statement": "The front desk sees all appointments for a day on one screen.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "The front desk must see all appointments for a day on one screen."}]},
+  {"type": "requirement", "title": "Reminder text", "statement": "A reminder text message goes out 24 hours before each appointment.", "priority": "should", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "The system sends a reminder text message 24 hours before each appointment."}]},
+  {"type": "constraint", "title": "Patient data stays in the clinic", "statement": "Patient data stays in the clinic's own database; no third-party analytics.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Constraints", "quote": "Patient data must stay in the clinic's own database; no third-party analytics."}]},
+  {"type": "constraint", "title": "Works on a phone", "statement": "The booking page works on a phone screen.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Constraints", "quote": "The booking page must work on a phone screen."}]},
+  {"type": "glossary", "title": "Slot", "statement": "A bookable 20-minute period with one doctor.", "priority": "should", "confidence": "inferred",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Constraints", "quote": "Slots are 20 minutes long."}]},
+  {"type": "decision", "title": "Web only first", "statement": "The first release is web only.", "priority": "must", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__meeting-notes-2026-12-10.md", "loc": "Kick-off", "quote": "Decision: the first release is web only; a mobile app may come later."}]},
+  {"type": "requirement", "title": "Desk stays signed in", "statement": "The front desk tablet stays signed in for a whole shift.", "priority": "should", "confidence": "stated",
+   "sources": [{"file": "kb/sources/docs__meeting-notes-2026-12-10.md", "loc": "Kick-off", "quote": "it must stay signed in for a whole shift."}]},
+  {"type": "requirement", "title": "Online payment", "statement": "Patients pay a deposit online when booking.", "priority": "could", "confidence": "inferred",
+   "sources": [{"file": "kb/sources/docs__requirements.md", "loc": "Functional requirements", "quote": "Patients pay a deposit when booking."}]}
+ ],
+ "conflicts": [],
+ "questions": [
+  {"question": "Can patients choose a doctor, or only a time?", "why": "The meeting notes say this is not decided; it changes the booking screen and the slot model.", "suggested": "Let patients choose a doctor, with 'any doctor' as the default."},
+  {"question": "Which SMS provider sends the reminders?", "why": "The notes say the clinic already pays for one; details to follow.", "suggested": "Wait for the provider's name and API before the reminder task starts."}
+ ]}

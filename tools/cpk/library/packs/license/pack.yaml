@@ -1,0 +1,18 @@
+# Quality pack license of KOA Kit. Turn it on in .claude/roles.yaml ("packs"), then run cpk_init.py apply.
+# gate.common runs at the repo root; gate.per_stack runs in the stack's folder. need <tool> missing -> NOT_RUN.
+# on_demand: the gate runs only when a task brief requires it (--require) or with run_gates.sh --all.
+{
+  "name": "Licenses",
+  "description": "Checks the licenses of the libraries the project uses.",
+  "default_for": [],
+  "gate": {
+    "name": "GT-LICENSE",
+    "full_only": true,
+    "common": [
+      "need trivy && trivy fs --scanners license --severity HIGH,CRITICAL --exit-code 1 --quiet ."
+    ]
+  },
+  "allow": [
+    "trivy *"
+  ]
+}
