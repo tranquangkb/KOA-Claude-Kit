@@ -83,12 +83,18 @@ commit đang gộp. Log và `summary.md` ở `evidence/<task>/`.
 - `.github/workflows/ci.yml` sinh từ roles.yaml: một job tìm stack có thay đổi, mỗi stack một job, một job chung (bảo
   mật, giấy phép...), một job tổng hợp in bảng gate. Action ghim theo mã commit (`tools/cpk/library/ci-pins.json`);
   Dependabot cập nhật. Stack không chạy được trên CI (MQL5) được ghi kèm lý do.
-- `.github/workflows/claude.yml`: gọi Claude khi nhắc `@claude` trong issue hoặc PR, chỉ khi người nhắc là chủ repo,
-  thành viên tổ chức hoặc cộng tác viên. Cần Claude GitHub App (`/install-github-app` trong Claude Code) và secret
+- `.github/workflows/claude.yml`: gọi Claude khi nhắc `@claude` trong issue hoặc PR, chỉ khi người nhắc có tên trong
+  biến repo `CLAUDE_ALLOWED_USERS` (các login cách nhau bằng dấu phẩy, không dấu cách), hoặc là tài khoản chủ repo khi
+  chưa đặt biến. Repo của tổ chức thì cần đặt biến. Cần Claude GitHub App (`/install-github-app` trong Claude Code) và secret
   `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`); không dùng secret thì xóa file này.
 - Bảo vệ `main` để nhánh này chỉ nhận thay đổi qua pull request đã qua CI: trong Settings > Branches của repo (hoặc
   Rules > Rulesets), bật yêu cầu pull request trước khi gộp, yêu cầu status check `summary`, và chặn force push.
   Orchestrator gộp task vào `main` trên máy; khi có luật này, hãy đẩy nhánh task lên và mở pull request thay vì đẩy `main`.
+- GT-GUARD làm trượt pull request có sửa vùng cấm. Khi thay đổi đó là cố ý (rule mới, gate, công cụ của Kit), người có
+  quyền ghi gắn nhãn `protected-change-approved` vào PR và CI chạy lại. Có commit mới thì gỡ rồi gắn lại nhãn, để mỗi
+  thay đổi đều được xem.
+- `ci.yml` dùng `pull_request`, không dùng `pull_request_target`, token chỉ đọc và không có secret, nên PR từ fork vẫn
+  chạy CI mà không chạm được gì của bạn.
 - Pre-commit: `pipx install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg`. Kiểm nhanh
   format, lint, khóa bí mật, thông điệp commit; kiểm đủ vẫn là `run_gates.sh`.
 

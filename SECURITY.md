@@ -23,8 +23,8 @@ The Kit runs Claude Code agents on people's machines, so these matter most:
 - a way for a role to write outside its `write` scope, or past `.claude/protected-paths.txt`, without being blocked;
 - secrets (`.env`, keys) being read, cached in `.cpk/` or `kb/`, or sent to Claude;
 - commands from `roles.yaml`, a proposal or a document running without the person's confirmation;
-- the sandbox or the GitHub workflows giving more access than documented (for example `@claude` runs started by
-  people outside the repo);
+- the sandbox or the GitHub workflows giving more access than documented (for example a `@claude` run started by
+  someone not in `CLAUDE_ALLOWED_USERS`, or secrets reaching a pull request from a fork);
 - a gate reporting PASS when its check did not run.
 
 The Kit is not a full security boundary: long unattended runs belong in a container or VM

@@ -10,3 +10,4 @@
 - [ ] No personal data, keys or internal paths.
 - [ ] If hooks, the sandbox, role scopes or confirmations change: the reason is written above.
 - [ ] CHANGELOG.md has a line under "Unreleased".
+- [ ] Changes to protected paths are explained above (the maintainer adds the `protected-change-approved` label).

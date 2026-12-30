@@ -12,8 +12,13 @@ version a project records when it installs or upgrades the Kit.
 - Docs: protect `main` so it takes changes only through pull requests that pass CI.
 
 ### Security
-- `.github/workflows/claude.yml` starts Claude only for the repo owner, organization members and collaborators;
-  before, any `@claude` comment on a public repo could start a run that writes to the repo.
+- `.github/workflows/claude.yml` starts Claude only for the logins in the repository variable `CLAUDE_ALLOWED_USERS`,
+  or the repo owner's account when it is not set; before, any `@claude` comment on a public repo could start a run
+  that writes to the repo and uses the owner's Claude plan.
+
+### Changed
+- GT-GUARD lets a pull request change protected paths only when it carries the label `protected-change-approved`,
+  which only people with write access can add; CI runs again when the label changes.
 
 ## [0.7.0] - 2026-12-30
 

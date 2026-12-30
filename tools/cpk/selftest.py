@@ -152,6 +152,20 @@ def main() -> int:
            "audit writes OPEN.md rows and never changes roles.yaml")
         sh([sys.executable, str(INIT), "audit", "--target", str(mdl)], mdl)
         ok((mdl / "OPEN.md").read_text().count("Agent audit:") == op.count("Agent audit:"), "a second audit adds no duplicate rows")
+        with open(mdl / "CLAUDE.md", "a") as f:
+            f.write("\nA protected change.\n")
+        sh(["git", "add", "-A"], mdl)
+        sh(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "protected"], mdl)
+        env = {**os.environ, "BASE_REF": "HEAD~1"}
+        g1 = sh(["bash", "gates/run_gates.sh", "--task", "g1", "--only", "GT-GUARD"], mdl, env=env)
+        g2 = sh(["bash", "gates/run_gates.sh", "--task", "g2", "--only", "GT-GUARD"], mdl, env={**env, "GUARD_APPROVED": "true"})
+        ci = (mdl / ".github/workflows/ci.yml").read_text()
+        ok("GT-GUARD FAIL" in g1.stdout and "GT-GUARD PASS" in g2.stdout and "labeled" in ci and "protected-change-approved" in ci,
+           "GT-GUARD fails on a protected change unless the PR has the protected-change-approved label")
+        cy = (mdl / ".github/workflows/claude.yml").read_text()
+        ok("vars.CLAUDE_ALLOWED_USERS || github.repository_owner" in cy and "github.event.comment.user.login" in cy
+           and "pull_request_target" not in ci + cy and "secrets." not in ci,
+           "@claude runs only for allowed logins (default: the owner); CI uses no secrets and no pull_request_target")
         r = sh([sys.executable, "tools/cpk/cpk_init.py", "models"], mdl)
         r2 = sh([sys.executable, "tools/cpk/cpk_init.py", "audit", "--no-open"], mdl)
         ok(r.returncode == 0 and r2.returncode == 0, "the project's own copy of the Kit runs models and audit")

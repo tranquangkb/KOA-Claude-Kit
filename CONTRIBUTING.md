@@ -4,14 +4,19 @@ Thanks for helping. Issues and pull requests are welcome in English or Vietnames
 
 ## How changes reach `main`
 
-`main` takes changes only through pull requests. Every pull request must pass CI (the KOA Kit gates) before it is
-merged, and the maintainer merges it. Do not push to `main` directly.
+Contributors fork the repo and open a pull request; there are no other collaborators. `main` takes changes only
+through pull requests that pass CI (the KOA Kit gates). The maintainer reviews and merges them; nobody pushes to `main`.
 
-1. Fork the repo (or create a branch if you have write access) and make your change on a branch.
+1. Fork the repo and make your change on a branch of your fork.
 2. Run the self-test before and after the change: `python3 tools/cpk/selftest.py`. Add a case for each bug you fix.
 3. Open a pull request into `main` with a Conventional Commit title, e.g. `fix(koa): keep quotes from .env out of the cache`.
    The PR template lists what to check.
-4. Wait for CI to pass and for a review. Small, focused pull requests are merged faster.
+4. Wait for CI to pass and for a review. On a first pull request, CI waits until the maintainer approves the run.
+   Small, focused pull requests are merged faster.
+5. A pull request that changes protected paths (rules, gates, hooks, `tools/`, workflows) fails GT-GUARD until the
+   maintainer looks at it and adds the label `protected-change-approved`.
+
+Only the maintainer can start `@claude` on issues and pull requests; mentions by others do nothing.
 
 ## What to keep in mind
 

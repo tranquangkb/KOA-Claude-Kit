@@ -93,7 +93,7 @@ through `start`, with every file the Kit wrote and a script that replays them of
 | Gates | 17 shared names (GT-CHECK replaces GT-BUILD for document projects); results PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/configuration.md](docs/configuration.md#gates) |
 | Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Tools | setup, knowledge (KOA), model per role and agent audit, orchestrator, status page, CI generator | `tools/` |
-| Self-test | 115 cases | `python3 tools/cpk/selftest.py` |
+| Self-test | 117 cases | `python3 tools/cpk/selftest.py` |
 
 A missing language becomes a skeleton you complete with `/cpk-stack`.
 

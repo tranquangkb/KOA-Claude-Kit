@@ -12,11 +12,13 @@ on:
     types: [created]
 jobs:
   claude:
-    # Only the owner, organization members and collaborators can start Claude: on a public repo anyone can comment,
-    # and this job can write to the repo and spends the owner's Claude plan.
+    # Only the people in the repository variable CLAUDE_ALLOWED_USERS (comma-separated logins; set it in
+    # Settings > Secrets and variables > Actions > Variables) can start Claude. Without the variable, only the repo
+    # owner's account can. On a public repo anyone can comment, and this job writes to the repo and spends the
+    # owner's Claude plan. For an organization repo, set the variable: the owner there is the organization.
     if: >-
       contains(github.event.comment.body, '@claude') &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      contains(format(',{0},', vars.CLAUDE_ALLOWED_USERS || github.repository_owner), format(',{0},', github.event.comment.user.login))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
