@@ -914,7 +914,7 @@ $(printf '%s\\n' "$res" | tail -n 40)"; fi
 SHA=$(git log -1 --format=%H -- . ':(exclude)evidence' 2>/dev/null || echo unknown)
 echo "## $STAMP sha=$SHA" >> "$OUT/summary.md"
 {chr(10).join(body)}
-if selected GT-GUARD; then run GT-GUARD "for_stack common && ! git diff --name-only \\"$BASE_REF\\"... 2>/dev/null | grep -qE '^({guard_re})(/|$)'"; fi
+if selected GT-GUARD; then run GT-GUARD "for_stack common && if [ \\"${{GUARD_APPROVED:-}}\\" = true ]; then echo 'protected paths may change: a person approved this PR with the protected-change-approved label'; else ! git diff --name-only \\"$BASE_REF\\"... 2>/dev/null | grep -qE '^({guard_re})(/|$)'; fi"; fi
 # A gate the task requires that this file has no command for: NOT_RUN and fail (GT-IN, GT-SCOPE, GT-REVIEW, GT-HUMAN are the orchestrator's).
 KNOWN=",{known},GT-GUARD,GT-IN,GT-SCOPE,GT-REVIEW,GT-HUMAN,"
 for g in $(printf '%s' "$REQUIRE" | tr ',' ' '); do

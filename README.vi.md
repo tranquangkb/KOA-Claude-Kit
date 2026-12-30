@@ -1,5 +1,9 @@
 # KOA Kit for Claude Code
 
+[![CI](https://github.com/tranquangkb/KOA-Claude-Kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tranquangkb/KOA-Claude-Kit/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.7.0-informational.svg)](CHANGELOG.md)
+
 **Chạy mọi dự án với Claude Code theo cùng một cách an toàn: tri thức có nguồn, kế hoạch, agent theo tech stack và gate kèm bằng chứng.**
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · Phiên bản 0.7.0 · [Apache 2.0](LICENSE) · [Tài liệu](#tài-liệu)
@@ -89,7 +93,7 @@ qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần 
 | Gate | 17 tên dùng chung (dự án tài liệu dùng GT-CHECK thay GT-BUILD); kết quả PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md#gate) |
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Công cụ | khởi tạo, tri thức (KOA), model từng vai và audit agent, orchestrator, trang trạng thái, sinh CI | `tools/` |
-| Self-test | 115 ca | `python3 tools/cpk/selftest.py` |
+| Self-test | 117 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 
@@ -123,10 +127,9 @@ liệu thật hay khóa bí mật. Cài vào dự án thật thì Kit chỉ ché
 
 ## Đóng góp
 
-- Chạy `python3 tools/cpk/selftest.py` trước và sau khi sửa; mỗi lỗi sửa thêm một ca kiểm.
-- Stack mới: soạn bằng `/cpk-stack` từ nguồn chính thức, kèm code nền qua được lệnh kiểm của stack.
-- Giữ lớp Kit không có dữ liệu dự án hay tên người; chữ cho người dùng viết tiếng Anh, tài liệu tiếng Việt trong
-  `docs/vi/` cập nhật theo.
+`main` chỉ nhận thay đổi qua pull request đã qua CI. Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước (tiếng Anh; issue và
+PR viết tiếng Việt cũng được); lỗ hổng bảo mật báo riêng theo [SECURITY.md](SECURITY.md). Các thay đổi ghi trong
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Giấy phép
 

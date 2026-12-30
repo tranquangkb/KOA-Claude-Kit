@@ -82,7 +82,7 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
         "name: KOA Kit gates",
         "on:",
         "  pull_request:",
-        "    types: [opened, synchronize, reopened, edited]",
+        "    types: [opened, synchronize, reopened, edited, labeled, unlabeled]",
         "  push:",
         "    branches: [main]",
         "  workflow_dispatch:",
@@ -96,6 +96,8 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
         f'  COV_MIN: "{cov}"',
         "  BASE_REF: origin/${{ github.base_ref || 'main' }}",
         "  PR_TITLE: ${{ github.event.pull_request.title }}",
+        "  # A person with write access adds this label to a PR that changes protected paths on purpose (GT-GUARD).",
+        "  GUARD_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'protected-change-approved') }}",
         f'  GITLEAKS_VERSION: "{tools.get("gitleaks", "8.30.1")}"',
         f'  HADOLINT_VERSION: "{tools.get("hadolint", "v2.18.0")}"',
         f'  LYCHEE_VERSION: "{tools.get("lychee", "lychee-v0.25.0")}"',
@@ -156,7 +158,7 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
                         ".", "", "      ")
     if installs:
         L += _run("\n".join(installs), "      ", "Install shared tools")
-    L += _run(f"bash gates/run_gates.sh --task ci-common --stacks common --only {common_gates}", "      ", "Gate chung")
+    L += _run(f"bash gates/run_gates.sh --task ci-common --stacks common --only {common_gates}", "      ", "Shared gates")
     L += [f"      - uses: {up}", "        if: always()", "        with:", "          name: evidence-common",
           "          path: evidence/ci-common/", "          if-no-files-found: ignore"]
     # summary
