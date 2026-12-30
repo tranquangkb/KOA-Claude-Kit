@@ -45,5 +45,5 @@ First public release.
   project file; a failing gate prints its last lines in the CI log.
 - Dependabot waits 7 days before proposing a new action version.
 
-[Unreleased]: https://github.com/tranquangkb/KOA-Claude-Kit/compare/v0.7.0...HEAD
-[0.7.0]: https://github.com/tranquangkb/KOA-Claude-Kit/releases/tag/v0.7.0
+[Unreleased]: https://github.com/tranquangkb/KOA-Claude-Kit/compare/V0.7.0...HEAD
+[0.7.0]: https://github.com/tranquangkb/KOA-Claude-Kit/releases/tag/V0.7.0
