@@ -46,7 +46,7 @@ A missing tool makes its gate `NOT_RUN`, not broken; `check` lists what is missi
 | docs | Node.js (markdownlint-cli2, bpmnlint through `npx`), lychee | `brew install lychee` |
 | mql5 | MetaTrader 5's MetaEditor | `METAEDITOR` variable |
 | GT-CLEAN, all stacks | jscpd (duplication) | fetched by `npx`, needs Node.js |
-| security (on by default) | gitleaks, semgrep, trivy; bandit, pip-audit for Python | `brew install gitleaks trivy`; `pipx install semgrep bandit pip-audit` |
+| security (on by default) | gitleaks, semgrep, trivy; bandit, pip-audit for Python (semgrep and bandit skip the Kit's own folders) | `brew install gitleaks trivy`; `pipx install semgrep bandit pip-audit` |
 | license | trivy | as above |
 | accessibility | Playwright | `npx playwright install` in the web project |
 

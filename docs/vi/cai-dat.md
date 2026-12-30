@@ -47,7 +47,7 @@ Thiếu công cụ thì gate ghi `NOT_RUN` chứ không hỏng; `check` liệt k
 | docs | Node.js (markdownlint-cli2, bpmnlint qua `npx`), lychee | `brew install lychee` |
 | mql5 | MetaEditor của MetaTrader 5 | biến `METAEDITOR` |
 | GT-CLEAN, mọi stack | jscpd (lặp code) | tự tải qua `npx`, cần Node.js |
-| security (mặc định bật) | gitleaks, semgrep, trivy; bandit, pip-audit cho Python | `brew install gitleaks trivy`; `pipx install semgrep bandit pip-audit` |
+| security (mặc định bật) | gitleaks, semgrep, trivy; bandit, pip-audit cho Python (semgrep và bandit bỏ qua thư mục của Kit) | `brew install gitleaks trivy`; `pipx install semgrep bandit pip-audit` |
 | license | trivy | như trên |
 | accessibility | Playwright | `npx playwright install` trong dự án web |
 

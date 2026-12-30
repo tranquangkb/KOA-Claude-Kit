@@ -80,7 +80,8 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
 - Reviewers and Claude's knowledge extraction are models and can miss things; a found quote shows the text exists,
   not that Claude's reading of it is right. The approver's review is what makes an item approved.
 - Not tried yet: a real Claude Code session for `start`, `koa.py extract` and the orchestrator (all tested with a fake
-  Claude), a real sandbox, Windows, MetaEditor, CI on GitHub, gitleaks, trivy, hadolint, tflint, terraform, semgrep.
+  Claude), a real sandbox, Windows, MetaEditor, hadolint, tflint, terraform. CI on GitHub with gitleaks, semgrep, trivy,
+  bandit and pip-audit runs on this repository (Python stack only).
   Starter code was built and tested for Python, Node, TypeScript + React, Go and Java; Terraform, Docker, MQL5 and docs
   starters were not run.
 - No GitHub merge queue (it needs an organisation repo); the orchestrator merges one task at a time.

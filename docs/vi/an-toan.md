@@ -79,6 +79,7 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 - Reviewer và việc Claude rút tri thức là mô hình, có thể sót; câu trích tìm thấy chỉ chứng minh đoạn chữ có thật,
   không chứng minh Claude hiểu đúng. Việc người duyệt đọc mới làm một mục thành approved.
 - Chưa thử: phiên Claude Code thật cho `start`, `koa.py extract` và orchestrator (đều thử bằng Claude giả), sandbox thật,
-  Windows, MetaEditor, CI thật trên GitHub, gitleaks, trivy, hadolint, tflint, terraform, semgrep. Code nền đã build và
+  Windows, MetaEditor, hadolint, tflint, terraform. CI trên GitHub với gitleaks, semgrep, trivy, bandit, pip-audit đã chạy
+  trên chính repo này (chỉ stack Python). Code nền đã build và
   test cho Python, Node, TypeScript + React, Go, Java; code nền Terraform, Docker, MQL5 và docs chưa chạy.
 - Không dùng merge queue của GitHub (cần repo tổ chức); orchestrator gộp từng task một.
