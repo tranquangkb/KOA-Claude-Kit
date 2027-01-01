@@ -95,6 +95,12 @@ through `start`, with every file the Kit wrote and a script that replays them of
 `python3 tools/status/serve.py` opens a live page at http://127.0.0.1:8765 that reads what the Kit already writes
 and refreshes every 5 seconds:
 
+![The board: tasks in four columns with their gate results](docs/images/progress-board.png)
+
+![A task's workflow: lanes by role, gates with a pass and a fail path, CI, the approver](docs/images/progress-workflow.png)
+
+*Both pictures show the demo's invented data.*
+
 - **Board:** tasks in four columns (not started, running, blocked, done) with gate results, repair rounds and cost;
   a search box, a left menu that folds to icons, a Back button, light and dark themes.
 - **Task:** a BPMN-style diagram of its steps (tap a shape for its input and output), its history, its agents, its

@@ -94,6 +94,12 @@ qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần 
 `python3 tools/status/serve.py` mở một trang trực tiếp ở http://127.0.0.1:8765, đọc những gì Kit đã ghi ra và tự
 cập nhật 5 giây một lần:
 
+![Bảng: task chia bốn cột kèm kết quả gate](docs/images/progress-board.png)
+
+![Workflow của một task: làn theo vai, gate có nhánh đạt và trượt, CI, người duyệt](docs/images/progress-workflow.png)
+
+*Hai ảnh dùng dữ liệu bịa của bản demo.*
+
 - **Bảng:** task chia bốn cột (chưa chạy, đang chạy, bị chặn, xong) kèm kết quả gate, số vòng sửa và chi phí; có ô
   tìm kiếm, menu trái thu gọn thành biểu tượng, nút quay lại, giao diện sáng và tối.
 - **Task:** sơ đồ các bước theo kiểu BPMN (bấm vào một ô để xem đầu vào, đầu ra), lịch sử, các agent, các lượt gate
