@@ -124,7 +124,10 @@ const FLOW = (() => {
 
   // ---------- drawing ----------
 
-  function draw(model, caption) {
+  // Sideways position of each diagram (by page), kept while the page refreshes itself; cleared when a page is opened.
+  const pos = {};
+
+  function draw(model, caption, key) {
     const { lanes, nodes, edges } = model;
     const W = HEAD + nodes.length * COL + 20, H = lanes.length * LANE;
     const cx = (i) => HEAD + i * COL + COL / 2, cy = (n) => n.lane * LANE + LANE / 2;
@@ -180,11 +183,19 @@ const FLOW = (() => {
     let focus = nodes.findIndex((n) => n.state === "running");
     if (focus < 0) focus = nodes.map((n) => n.state !== "todo").lastIndexOf(true);
     const wrap = h("div", { class: "flowwrap" }, svg);
-    setTimeout(() => { if (wrap.clientWidth && W > wrap.clientWidth) wrap.scrollLeft = Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2); }, 0);
-    return h("div", { class: "panel flowpanel" }, h("h2", {}, caption),
+    const target = () => Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2);
+    wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
+    setTimeout(() => {  // first open: go to the step running now; a refresh: stay where the person left it
+      if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
+      wrap.scrollLeft = key && key in pos ? pos[key] : target();
+      if (key) pos[key] = wrap.scrollLeft;
+    }, 0);
+    const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
+      onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
+    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
       wrap,
       h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
   }
 
-  return { task, agent, draw, open: null };
+  return { task, agent, draw, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
 })();

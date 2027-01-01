@@ -100,7 +100,8 @@ http://127.0.0.1:8765, read again every 5 seconds:
   the repair loop), and the steps still to come are dashed. On an agent, the same notation for its reads, edits and
   commands. Shapes are coloured done, running, failed or not started. Tap one for a popup with what went in and
   what came out (a sheet from the bottom on a phone); its expand button opens the full page. Close it with X, a tap
-  outside, Escape or Back. Drawn as SVG in
+  outside, Escape or Back. The page refreshes every 5 seconds but waits while you touch, drag or scroll, and keeps
+  where you were; Current step scrolls the diagram back to the step running now. Drawn as SVG in
   the page from the logs, scrolls sideways on a phone and opens at the step running now. The diagram comes first on
   a task, on an agent and on the Agents list (the task that is running now).
 - **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its

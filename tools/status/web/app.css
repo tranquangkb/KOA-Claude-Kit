@@ -161,6 +161,11 @@ details.raw summary { cursor:pointer; font-weight:650; min-height:28px; display:
 details.raw pre { margin:10px 0 2px }
 
 /* ---------- BPMN workflow diagram ---------- */
+.flowhead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px }
+.flowhead h2 { margin:0 }
+.now-btn { flex:none; height:36px; padding:0 12px; border-radius:18px; background:var(--soft); color:var(--ink);
+  font-size:13px; font-weight:600 }
+.now-btn:hover { background:var(--line) }
 .flowwrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:10px; border:1px solid var(--line) }
 svg.bpmn { display:block; width:auto; height:auto; max-width:none; font-family:inherit; stroke:none; fill:none;
   stroke-linecap:butt }

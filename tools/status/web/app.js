@@ -106,10 +106,10 @@ async function taskView(id) {
     h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "log") : h("span", { class: "muted" }, "no log"),
     h("span", {}, g.results.map((x) => h("span", { class: "g " + (TONE[x.result] || "idle"), title: x.note }, `${x.gate.slice(3)} ${x.result === "PASS" ? "" : x.result}`)))));
   const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
-  const flow = h("div", {}, FLOW.draw(FLOW.task(t, null), "Workflow"));
+  const flow = h("div", {}, FLOW.draw(FLOW.task(t, null), "Workflow", "task:" + id));
   api("ci/" + id).then((c) => {
     ci.replaceChildren(...ciRows(c));
-    if (c.runs && c.runs.length) flow.replaceChildren(FLOW.draw(FLOW.task(t, c), "Workflow"));
+    if (c.runs && c.runs.length) flow.replaceChildren(FLOW.draw(FLOW.task(t, c), "Workflow", "task:" + id));
   }).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
   return [flow, now, h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
@@ -173,7 +173,7 @@ async function agentView(id, file) {
   if (s.files.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Files changed"),
     h("ul", { class: "rows" }, s.files.map((f) => h("li", {}, h("code", {}, f))))));
   const raw = (label, text, open) => h("details", { class: "raw", open: open ? "" : null }, h("summary", {}, label), pre(text));
-  return [FLOW.draw(FLOW.agent(a, VERB), `Workflow of ${a.agent}`), head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
+  return [FLOW.draw(FLOW.agent(a, VERB), `Workflow of ${a.agent}`, `agent:${id}/${file}`), head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
     raw("Full answer", a.output || (running ? "Still running…" : "(no output)"), !!q()),
     raw("Full request", a.task || "", false)];
 }
@@ -218,8 +218,9 @@ async function agentsView() {
   const top = a.agents.find((x) => x.status === "running") || a.agents[0];
   if (top && /^T\d{3,}$/.test(top.task)) {  // the workflow of the task that is running now (else the newest), diagram first
     const t = await api("task/" + top.task);
-    const box = h("div", {}, FLOW.draw(FLOW.task(t, null), `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`));
-    api("ci/" + top.task).then((c) => { if (c.runs && c.runs.length) box.replaceChildren(FLOW.draw(FLOW.task(t, c), `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`)); }).catch(() => {});
+    const cap = `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`;
+    const box = h("div", {}, FLOW.draw(FLOW.task(t, null), cap, "task:" + top.task));
+    api("ci/" + top.task).then((c) => { if (c.runs && c.runs.length) box.replaceChildren(FLOW.draw(FLOW.task(t, c), cap, "task:" + top.task)); }).catch(() => {});
     out.push(box);
   }
   out.push(h("div", { class: "panel" }, h("h2", {}, "All agent runs"), h("ul", { class: "rows" }, rows.length ? rows : empty("No agent runs recorded yet"))));
@@ -344,17 +345,37 @@ async function render(soft) {
   document.getElementById("title").textContent = title;
   document.getElementById("back").hidden = route === "board";
   for (const a of document.querySelectorAll("#menu a")) a.classList.toggle("on", route.split("/")[0] === a.dataset.route || (a.dataset.route === "board" && route.startsWith("task")));
+  if (!soft) FLOW.reset();  // a page opened anew starts its diagrams at the step running now
   try {
     const nodes = await promise;
     const y = window.scrollY;
+    // a refresh keeps what the person was looking at: scroll positions and folded parts
+    const keep = [...view.querySelectorAll(".board, pre, details")].map((el) => [el.scrollLeft, el.scrollTop, el.open]);
     view.replaceChildren(...[nodes].flat().filter(Boolean));
-    if (soft) window.scrollTo(0, y);
+    if (soft) {
+      window.scrollTo(0, y);
+      [...view.querySelectorAll(".board, pre, details")].forEach((el, i) => {
+        if (!keep[i]) return;
+        [el.scrollLeft, el.scrollTop] = keep[i];
+        if (el.tagName === "DETAILS") el.open = keep[i][2];
+      });
+    }
     document.getElementById("live").textContent = "Updated " + new Date().toLocaleTimeString();
   } catch (e) {
     view.replaceChildren(h("div", { class: "panel bad" }, e.message));
   }
   clearTimeout(timer);
-  if (!/^ci\/job\//.test(route)) timer = setTimeout(() => !document.hidden && render(true), REFRESH_MS);
+  if (!/^ci\/job\//.test(route)) timer = setTimeout(refresh, REFRESH_MS);
+}
+
+// No refresh while the person touches, drags or scrolls the page, and for a few seconds after.
+let lastTouch = 0;
+for (const ev of ["pointerdown", "touchstart", "touchmove", "wheel", "keydown"]) {
+  document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+}
+function refresh() {
+  if (document.hidden || Date.now() - lastTouch < 4000) { timer = setTimeout(refresh, 1500); return; }
+  render(true);
 }
 
 let steps = 0;  // pages opened inside this tab: Back returns to the previous one, else to the parent page
@@ -398,5 +419,5 @@ darkSystem.addEventListener("change", applyTheme);
 applyTheme();
 let typing = null;
 search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => render(true), 150); });
-document.addEventListener("visibilitychange", () => !document.hidden && render(true));
+document.addEventListener("visibilitychange", () => !document.hidden && refresh());
 render(false);

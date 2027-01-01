@@ -100,7 +100,8 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
   tới vẽ nét đứt. Ở agent, cùng ký hiệu cho các bước đọc, sửa, chạy lệnh. Màu theo trạng thái xong, đang chạy, lỗi,
   chưa chạy. Bấm vào một ô để mở popup xem đầu vào và
   đầu ra (trên điện thoại là khung trượt từ dưới lên); nút phóng to ở góc mở trang chi tiết đầy đủ. Đóng bằng nút X,
-  bấm ra ngoài, phím Esc hoặc nút quay lại. Vẽ bằng SVG ngay trong trang từ log, trên điện thoại thì vuốt ngang, sơ đồ mở sẵn ở bước
+  bấm ra ngoài, phím Esc hoặc nút quay lại. Trang tự cập nhật 5 giây một lần nhưng chờ khi bạn đang chạm, kéo
+  hoặc cuộn, và giữ nguyên chỗ bạn đang xem; nút Current step đưa sơ đồ về bước đang chạy. Vẽ bằng SVG ngay trong trang từ log, trên điện thoại thì vuốt ngang, sơ đồ mở sẵn ở bước
   đang chạy. Sơ đồ nằm trên cùng ở màn task, màn agent và màn Agents (task đang chạy).
 - **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
   gate trên máy và các lần chạy GitHub Actions.
