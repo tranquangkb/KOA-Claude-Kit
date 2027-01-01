@@ -150,7 +150,10 @@ def q(tag: str) -> str:
 
 def model(path: pathlib.Path) -> dict:
     """Nodes, flows, lanes, data objects and diagram bounds of a BPMN file, for the checks and the progress page."""
-    root = ET.fromstring(path.read_bytes())  # koa_bpmn.Workflow has already refused DOCTYPE and entities
+    raw = path.read_bytes()
+    if re.search(rb"<!(DOCTYPE|ENTITY)", raw, re.I):  # also refused by koa_bpmn.Workflow (B01); never parse them
+        raise ValueError("BPMN files with a DOCTYPE or entities are refused")
+    root = ET.fromstring(raw)
     bounds = {s.get("bpmnElement"): {k: float(s.find(f"{{{DC_NS}}}Bounds").get(k) or 0) for k in ("x", "y", "width", "height")}
               for s in root.iter(f"{{{DI_NS}}}BPMNShape") if s.find(f"{{{DC_NS}}}Bounds") is not None}
     plane_of = {}
