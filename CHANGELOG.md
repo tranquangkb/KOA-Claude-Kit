@@ -10,6 +10,13 @@ version a project records when it installs or upgrades the Kit.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.
 - Docs: protect `main` so it takes changes only through pull requests that pass CI.
+- Live progress page, `python3 tools/status/serve.py` (http://127.0.0.1:8765): a task board in four columns (not
+  started, running, blocked, done), each task's step history, what each sub-agent or orchestrator run was asked and
+  answered, local gate logs, and GitHub Actions runs and logs read with `gh api` (GET only). A left menu that folds to
+  icons, a Back button, a search box, refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
+  orchestrator record agent runs in `.cpk/live/` (ignored by git). No model is called, so it costs no tokens. Secrets
+  are hidden before anything is stored or shown; the server listens on 127.0.0.1 only and is read-only; `--lan`
+  needs an access key. The static page still works.
 
 ### Security
 - `.github/workflows/claude.yml` starts Claude only for the logins in the repository variable `CLAUDE_ALLOWED_USERS`,

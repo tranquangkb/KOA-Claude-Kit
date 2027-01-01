@@ -91,6 +91,29 @@ tiến độ, việc chờ người duyệt, từng task với gate, vòng sửa
 chặn, 5 quyết định gần nhất. Trên điện thoại: tải artifact `status` của job CI, hoặc
 `python3 -m http.server -d status 8000` rồi mở bằng địa chỉ của máy trong cùng mạng.
 
+**Trang tiến độ trực tiếp.** `python3 tools/status/serve.py` hiện cùng dữ liệu thành bảng trực tiếp ở
+http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
+- **Bảng:** task chia bốn cột (chưa chạy, đang chạy, bị chặn, xong), kèm kết quả gate, vòng sửa, chi phí và agent
+  đang chạy. Ô tìm kiếm lọc bảng, danh sách và log.
+- **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
+  gate trên máy và các lần chạy GitHub Actions.
+- **Agent:** agent con hoặc lượt chạy của orchestrator được giao gì và trả lời gì, cập nhật trong lúc chạy.
+- **CI:** log gate trong `evidence/<task>/`, và lượt chạy, job, log của GitHub Actions đọc bằng `gh api` (chỉ GET;
+  cần `gh` đã đăng nhập).
+- Menu trái (bảng, việc chờ duyệt, agent, CI, quyết định) thu gọn được thành icon; nút Quay lại về trang trước.
+
+Output lấy từ đâu: orchestrator ghi mỗi lượt `claude -p`, hook `.claude/hooks/log_agent.py` ghi mỗi agent con (công cụ
+Task) của một phiên Claude Code, vào `.cpk/live/<task>/`. Phiên trên nhánh `task/T004` ghi vào T004, phiên khác vào
+`adhoc`.
+
+**Không tốn token.** Trang, hook và log chỉ đọc ghi file; không gọi model nào.
+
+**An toàn.** Bí mật được che (`tools/status/redact.py`: key, token, mật khẩu, private key, URL có mật khẩu) trước khi
+lưu hay hiện; cách này bắt các dạng phổ biến, không phải mọi bí mật. Log chỉ nằm trên máy: `.cpk/live/` bị git bỏ qua,
+không bao giờ commit và không vào artifact của CI. Server chỉ nghe ở 127.0.0.1, từ chối Host lạ và không có thao tác
+ghi. `--lan` mở cho mạng của bạn kèm khoá truy cập nó in ra; chỉ bật trong mạng tin cậy và tắt khi xong.
+`build_status.py` vẫn dựng trang tĩnh như cũ.
+
 ### 6. Quyết định
 
 Người duyệt trả lời các dòng trong `OPEN.md`; quyết định chốt ghi vào `DECISIONS.md` (Claude chỉ ghi điều đã được quyết).

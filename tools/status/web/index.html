@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOA Kit · progress</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<nav id="menu" aria-label="Menu">
+  <button id="collapse" class="menu-toggle" title="Collapse or expand the menu" aria-label="Collapse or expand the menu">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <a href="#/board" data-route="board" title="Board"><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z"/></svg><span>Board</span></a>
+  <a href="#/approvals" data-route="approvals" title="Waiting for the approver"><svg viewBox="0 0 24 24"><path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/></svg><span>Approvals</span><b id="n-open" class="badge"></b></a>
+  <a href="#/agents" data-route="agents" title="Agent runs"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01"/></svg><span>Agents</span><b id="n-run" class="badge"></b></a>
+  <a href="#/ci" data-route="ci" title="CI runs"><svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg><span>CI</span></a>
+  <a href="#/decisions" data-route="decisions" title="Decisions"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Decisions</span></a>
+</nav>
+<div id="main">
+  <header id="top">
+    <button id="back" title="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="title">Board</h1>
+    <input id="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
+    <span id="live" class="muted" title="The page reads the files again every 5 seconds"></span>
+  </header>
+  <section id="view"></section>
+  <footer class="muted">Reads files on this machine and GitHub with read-only calls. No model is called: this page uses no tokens.</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

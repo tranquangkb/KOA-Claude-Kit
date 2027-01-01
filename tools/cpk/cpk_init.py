@@ -69,6 +69,8 @@ COPY = {
         "templates/README.md", "templates/task-brief.md", "templates/handoff.md", "templates/copilot-spec.md",
         "evidence/README.md", "agent-memory/README.md", "deliverables/README.md", "kb/README.md",
         "state/README.md", "tools/status/build_status.py", "tools/cpk/cpk_init.py",
+        "tools/status/serve.py", "tools/status/live.py", "tools/status/redact.py", "tools/status/web/",
+        ".claude/hooks/log_agent.py",
         "gates/koa-gate-map.yaml",
     ],
     "code": [
@@ -209,7 +211,7 @@ One file per piece of work, `T###-short-name.md`, written with the skill /write-
 `.claude/skills/write-task-brief/template.md`. Status: draft -> approved ({who}) -> doing -> done.
 """
     files[".gitignore"] = ("/status/\n/.claude/worktrees/\n/state/attempts.txt\n__pycache__/\n*.cpk-new\n/.cpk-runs/\n"
-                           "/cpk-proposal.json\n/.cpk/start/\n/.cpk/backup/\n")
+                           "/cpk-proposal.json\n/.cpk/start/\n/.cpk/backup/\n/.cpk/live/\n")
     if is_code:
         files["tools/orchestrator/state.json"] = json.dumps(
             {"updated": "", "max_parallel": 3, "max_repair_rounds": 3, "tasks": {}}, indent=2) + "\n"
@@ -237,11 +239,16 @@ def gen_settings(o) -> str:
                                  "command": f'{o.python} "$CLAUDE_PROJECT_DIR/.claude/hooks/gate_on_stop.py"'}]}],
             "SubagentStop": [{"hooks": [{"type": "command", "timeout": 900,
                                          "command": f'{o.python} "$CLAUDE_PROJECT_DIR/.claude/hooks/gate_on_stop.py"'}]}],
+            # Sub-agent runs for the progress page (tools/status/serve.py): plain files, no model call, never blocks.
+            "PostToolUse": [{"matcher": "Task|Agent", "hooks": [
+                {"type": "command", "timeout": 10, "command": f'{o.python} "$CLAUDE_PROJECT_DIR/.claude/hooks/log_agent.py"'}]}],
         },
     }
     pdeny, phooks = pack_settings(o.roles, o.python)
     settings["permissions"]["deny"] += pdeny
     settings["hooks"]["PreToolUse"] += phooks
+    settings["hooks"]["PreToolUse"].append({"matcher": "Task|Agent", "hooks": [
+        {"type": "command", "timeout": 10, "command": f'{o.python} "$CLAUDE_PROJECT_DIR/.claude/hooks/log_agent.py"'}]})
     settings.update(pack_keys(o.roles))
     if o.sandbox:
         # Interactive sessions: sandbox on, Bash commands cannot ask to leave it; no sandbox on this machine -> warn, go on.
@@ -1280,6 +1287,12 @@ def merged_settings(target: pathlib.Path, roles: dict) -> str | None:
         for h in entry.get("hooks", []):
             if any(x in h.get("command", "") for x in ("enforce_roles.py", "block_protected.py")):
                 h.setdefault("onFailure", "block")
+    # Sub-agent runs for the progress page (tools/status/serve.py): plain files, no model call, never blocks.
+    log_hook = {"type": "command", "timeout": 10, "command": f'{py} "$CLAUDE_PROJECT_DIR/.claude/hooks/log_agent.py"'}
+    for ev in ("PreToolUse", "PostToolUse"):
+        entries = s["hooks"].setdefault(ev, [])
+        if "log_agent.py" not in json.dumps(entries):
+            entries.append({"matcher": "Task|Agent", "hooks": [dict(log_hook)]})
     for k, v in pack_keys(roles).items():
         s.setdefault(k, v)
     return json.dumps(s, indent=2, ensure_ascii=False) + "\n"

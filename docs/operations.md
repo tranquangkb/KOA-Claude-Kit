@@ -91,6 +91,29 @@ progress, items waiting for the approver, each task with gates, repair rounds, r
 role, why a task is blocked, the latest 5 decisions. On a phone: download the `status` artifact of the CI job, or run
 `python3 -m http.server -d status 8000` and open the machine's address on the same network.
 
+**Live progress page.** `python3 tools/status/serve.py` serves the same data as a live board at
+http://127.0.0.1:8765, read again every 5 seconds:
+- **Board:** tasks in four columns (not started, running, blocked, done), with gate results, repair rounds, cost and
+  the agents running now. The search box filters the board, lists and logs.
+- **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its
+  gate runs on this machine and its GitHub Actions runs.
+- **Agent:** what a sub-agent or an orchestrator run was asked and what it answered, updated while it runs.
+- **CI:** gate logs from `evidence/<task>/`, and GitHub Actions runs, jobs and logs read with `gh api` (GET only;
+  needs `gh` signed in).
+- The left menu (board, approvals, agents, CI, decisions) folds to icons; Back returns to the previous page.
+
+Where the output comes from: the orchestrator records each `claude -p` run, and the hook
+`.claude/hooks/log_agent.py` records each sub-agent (Task tool) of a Claude Code session, in `.cpk/live/<task>/`. A
+session on branch `task/T004` logs under T004, other sessions under `adhoc`.
+
+**No token cost.** The page, the hook and the logs read and write files only; nothing calls a model.
+
+**Safety.** Secrets are hidden (`tools/status/redact.py`: keys, tokens, passwords, private keys, URLs with a password)
+before anything is stored or shown; this catches common formats, not every secret. Logs stay on this machine:
+`.cpk/live/` is ignored by git, never committed and never in a CI artifact. The server listens on 127.0.0.1 only,
+refuses other Host names and has no write actions. `--lan` opens it to your network with an access key it prints;
+turn it on only on a network you trust, and stop it when done. `build_status.py` still builds the static page.
+
 ### 6. Decide
 
 The approver answers the rows in `OPEN.md`; the decision goes to `DECISIONS.md` (Claude records only what was decided).

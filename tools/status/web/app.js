@@ -1,0 +1,232 @@
+// KOA Kit progress page. Every value from the server is shown as text (never as HTML).
+"use strict";
+const KEY = new URLSearchParams(location.search).get("key") || "";
+const view = document.getElementById("view");
+const search = document.getElementById("search");
+const REFRESH_MS = 5000;
+let timer = null;
+let lastRoute = "";
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "href") el.setAttribute("href", v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+async function api(path) {
+  const res = await fetch("api/" + path + (KEY ? (path.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(KEY) : ""));
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+const TONE = { PASS: "good", FAIL: "bad", NOT_RUN: "idle", STALE: "warn", success: "good", failure: "bad",
+  cancelled: "idle", skipped: "idle", done: "good", failed: "bad", running: "warn" };
+const chip = (text, tone) => h("span", { class: "chip " + (tone || TONE[text] || "idle") }, text);
+const when = (s) => (s || "").replace("T", " ").slice(0, 16);
+const q = () => search.value.trim().toLowerCase();
+const matches = (...parts) => !q() || parts.join(" ").toLowerCase().includes(q());
+const empty = (text) => h("div", { class: "empty" }, text);
+const link = (href, text) => h("a", { href }, text);
+
+// ---------- views ----------
+
+async function boardView() {
+  const b = await api("board");
+  document.getElementById("n-open").textContent = b.open.length || "";
+  const running = Object.values(b.columns).flatMap((c) => c.tasks).reduce((n, t) => n + t.running.length, 0) + b.adhoc_running;
+  document.getElementById("n-run").textContent = running || "";
+  const kpis = h("div", { class: "kpis" },
+    h("span", {}, h("b", {}, b.open.length), " waiting for the approver"),
+    h("span", {}, h("b", {}, running), " agents running"),
+    h("span", {}, h("b", {}, b.total_usd.toFixed(2)), " USD spent"),
+    h("span", {}, "orchestrator updated ", h("b", {}, b.updated || "-")));
+  const cols = Object.values(b.columns).map((col) => {
+    const cards = col.tasks.filter((t) => matches(t.id, t.title, t.reason, t.label)).map((t) =>
+      h("a", { class: "card", href: "#/task/" + t.id },
+        h("div", { class: "top" }, h("b", {}, t.id), chip(t.label, t.tone)),
+        h("div", { class: "t" }, t.title || "(no title)"),
+        h("div", { class: "meta" },
+          t.running.length ? [h("span", { class: "dot" }), t.running.join(", ") + " running"] : null,
+          Object.entries(t.gates).map(([g, r]) => h("span", { class: "g " + (TONE[r] || "idle"), title: g + " " + r }, g.slice(3))),
+          t.rounds ? `round ${t.rounds}/${t.max_rounds}` : null,
+          t.usd ? `${t.usd.toFixed(2)} USD` : null),
+        t.reason ? h("div", { class: "reason" }, t.reason) : null));
+    return h("div", { class: "col" }, h("h2", {}, h("span", {}, col.title), h("span", {}, cards.length)),
+      cards.length ? cards : empty("None"));
+  });
+  return [kpis, h("div", { class: "board" }, cols)];
+}
+
+async function taskView(id) {
+  const t = await api("task/" + id);
+  const r = t.row || {};
+  document.getElementById("title").textContent = `${id} ${r.title || ""}`;
+  const running = t.agents.filter((a) => a.status === "running");
+  const now = h("div", { class: "panel" }, h("h2", {}, "Now"),
+    h("dl", {},
+      h("dt", {}, "Status"), h("dd", {}, r.status ? chip(r.status, r.status === "merged" ? "good" : /block|fail/.test(r.status) ? "bad" : "warn") : "-"),
+      h("dt", {}, "Running"), h("dd", {}, running.length ? running.map((a) => [h("span", { class: "dot" }), " ", link(`#/task/${id}/agent/${a.file}`, a.agent), " "]) : "nothing"),
+      h("dt", {}, "Last step"), h("dd", {}, t.history.length ? `${when(t.history.at(-1).at)} ${t.history.at(-1).kind}: ${t.history.at(-1).text}` : "-"),
+      h("dt", {}, "Rounds"), h("dd", {}, r.rounds ? `${r.rounds}/${r.max_rounds}` : "-"),
+      h("dt", {}, "Review"), h("dd", {}, r.review || "-"),
+      h("dt", {}, "Cost"), h("dd", {}, r.usd !== undefined ? `${r.usd.toFixed(2)} USD, ${r.tokens} tokens` : "-")),
+    r.reason ? h("div", { class: "reason bad" }, r.reason) : null,
+    t.waiting.length ? h("div", {}, "Waiting for the approver: ", t.waiting.map((o) => o.join(" · ")).join("; ")) : null);
+  const hist = t.history.filter((e) => matches(e.kind, e.text)).map((e) => h("li", {},
+    h("span", { class: "when" }, when(e.at) || "-"), h("span", { class: "kind" }, e.kind),
+    e.log ? link(`#/task/${id}/gate/${e.log}`, e.text) : h("span", {}, e.text)));
+  const agents = t.agents.filter((a) => matches(a.agent, a.what, a.status)).reverse().map((a) => h("li", {},
+    h("span", { class: "when" }, when(a.started)), chip(a.status), link(`#/task/${id}/agent/${a.file}`, a.agent),
+    h("span", { class: "muted" }, a.what)));
+  const gates = t.gate_runs.slice().reverse().map((g) => h("li", {},
+    h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "log") : h("span", { class: "muted" }, "no log"),
+    h("span", {}, g.results.map((x) => h("span", { class: "g " + (TONE[x.result] || "idle"), title: x.note }, `${x.gate.slice(3)} ${x.result === "PASS" ? "" : x.result}`)))));
+  const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
+  api("ci/" + id).then((c) => ci.replaceChildren(...ciRows(c))).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
+  return [now, h("div", { class: "grid2" },
+    h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
+    h("div", {},
+      h("div", { class: "panel" }, h("h2", {}, "Agents"), h("ul", { class: "rows" }, agents.length ? agents : empty("No agent output recorded yet"))),
+      h("div", { class: "panel" }, h("h2", {}, "Gates on this machine"), h("ul", { class: "rows" }, gates.length ? gates : empty("No gate runs yet"))),
+      h("div", { class: "panel" }, h("h2", {}, "GitHub Actions"), ci)))];
+}
+
+function ciRows(c) {
+  if (c.note) return [h("li", { class: "muted" }, c.note)];
+  const rows = c.runs.filter((r) => matches(r.name, r.branch, r.conclusion, r.event)).map((r) => h("li", {},
+    h("span", { class: "when" }, when(r.at)), chip(r.conclusion || r.status), link(`#/ci/run/${r.id}`, r.name),
+    h("span", { class: "muted" }, `${r.branch} · ${r.sha}`)));
+  return rows.length ? rows : [empty("No runs")];
+}
+
+async function agentView(id, file) {
+  const a = await api(`agent/${id}/${file}`);
+  document.getElementById("title").textContent = `${id} · ${a.agent}`;
+  return [h("div", { class: "panel" }, h("dl", {},
+      h("dt", {}, "Status"), h("dd", {}, chip(a.status), a.status === "running" ? " (updates by itself)" : ""),
+      h("dt", {}, "Started"), h("dd", {}, when(a.started)), h("dt", {}, "Ended"), h("dd", {}, when(a.ended) || "-"),
+      h("dt", {}, "Run by"), h("dd", {}, a.source === "orchestrator" ? "orchestrator (claude -p)" : "Claude Code session"),
+      a.cost_usd ? [h("dt", {}, "Cost"), h("dd", {}, `${a.cost_usd} USD`)] : null)),
+    h("h2", {}, "Asked"), pre(a.task || ""), h("h2", {}, "Output"), pre(a.output || (a.status === "running" ? "Still running…" : "(no output)"))];
+}
+
+function pre(text) {
+  const lines = text.split("\n");
+  const shown = q() ? lines.filter((l) => l.toLowerCase().includes(q())) : lines;
+  return h("pre", {}, shown.join("\n") || (q() ? "No line matches the search." : ""));
+}
+
+async function gateView(id, file) {
+  const g = await api(`gate/${id}/${file}`);
+  document.getElementById("title").textContent = `${id} · gates ${file}`;
+  return [g.cut ? h("div", { class: "muted" }, "Only the end of the log is shown.") : null, pre(g.text)];
+}
+
+async function ciRunView(runId) {
+  const r = await api(`ci/run/${runId}`);
+  document.getElementById("title").textContent = `CI run ${runId}`;
+  return r.jobs.filter((j) => matches(j.name, j.conclusion)).map((j) => h("div", { class: "panel" },
+    h("h2", {}, chip(j.conclusion || j.status), " ", link(`#/ci/job/${j.id}`, j.name)),
+    h("ul", { class: "rows" }, j.steps.map((s) => h("li", {}, chip(s.conclusion || "-"), h("span", {}, s.name))))));
+}
+
+async function ciJobView(jobId) {
+  const j = await api(`ci/job/${jobId}`);
+  document.getElementById("title").textContent = `CI job ${jobId}`;
+  return [j.cut ? h("div", { class: "muted" }, "Only the end of the log is shown.") : null, pre(j.text)];
+}
+
+async function ciView() {
+  const c = await api("ci/all");
+  return [h("div", { class: "panel" }, h("h2", {}, "GitHub Actions" + (c.repo ? ` · ${c.repo}` : "")), h("ul", { class: "rows" }, ciRows(c)))];
+}
+
+async function agentsView() {
+  const a = await api("agents");
+  const rows = a.agents.filter((x) => matches(x.task, x.agent, x.what, x.status)).map((x) => h("li", {},
+    h("span", { class: "when" }, when(x.started)), chip(x.status), link(`#/task/${x.task}/agent/${x.file}`, `${x.task} · ${x.agent}`),
+    h("span", { class: "muted" }, x.what)));
+  return [h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.length ? rows : empty("No agent runs recorded yet")))];
+}
+
+async function tableView(key, cols) {
+  const b = await api("board");
+  const rows = b[key].filter((r) => matches(...r)).map((r) => h("li", {}, h("b", {}, r[0]), r.slice(1, cols).map((c) => h("span", {}, c))));
+  return [h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.length ? rows : empty("Nothing here")))];
+}
+
+// ---------- routing ----------
+
+const ROUTES = [
+  [/^board$/, () => ["Board", boardView()]],
+  [/^task\/(T\d{3,}|adhoc)$/, (m) => [m[1], taskView(m[1])]],
+  [/^task\/(T\d{3,}|adhoc)\/agent\/([\w.-]+\.json)$/, (m) => ["Agent", agentView(m[1], m[2])]],
+  [/^task\/(T\d{3,}|adhoc)\/gate\/(\d{8}-\d{6}\.log)$/, (m) => ["Gate log", gateView(m[1], m[2])]],
+  [/^ci$/, () => ["CI", ciView()]],
+  [/^ci\/run\/(\d+)$/, (m) => ["CI run", ciRunView(m[1])]],
+  [/^ci\/job\/(\d+)$/, (m) => ["CI log", ciJobView(m[1])]],
+  [/^agents$/, () => ["Agents", agentsView()]],
+  [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
+  [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
+];
+
+function parent(route) {
+  const m = route.match(/^(task\/[^/]+)\/.+$/);
+  if (m) return "#/" + m[1];
+  if (/^ci\/(run|job)\//.test(route)) return "#/ci";
+  return "#/board";
+}
+
+async function render(soft) {
+  const route = location.hash.replace(/^#\/?/, "") || "board";
+  if (!soft && route.split("/")[0] !== lastRoute.split("/")[0]) search.value = "";  // a new section starts unfiltered
+  lastRoute = route;
+  const found = ROUTES.find(([rx]) => rx.test(route));
+  const [title, promise] = found ? found[1](route.match(found[0])) : ["Not found", Promise.resolve([empty("No such page.")])];
+  document.getElementById("title").textContent = title;
+  document.getElementById("back").hidden = route === "board";
+  for (const a of document.querySelectorAll("#menu a")) a.classList.toggle("on", route.split("/")[0] === a.dataset.route || (a.dataset.route === "board" && route.startsWith("task")));
+  try {
+    const nodes = await promise;
+    const y = window.scrollY;
+    view.replaceChildren(...[nodes].flat().filter(Boolean));
+    if (soft) window.scrollTo(0, y);
+    document.getElementById("live").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    view.replaceChildren(h("div", { class: "panel bad" }, e.message));
+  }
+  clearTimeout(timer);
+  if (!/^ci\/job\//.test(route)) timer = setTimeout(() => !document.hidden && render(true), REFRESH_MS);
+}
+
+let steps = 0;  // pages opened inside this tab: Back returns to the previous one, else to the parent page
+let goingBack = false;
+document.getElementById("back").addEventListener("click", () => {
+  if (steps > 0) { goingBack = true; history.back(); }
+  else location.hash = parent(location.hash.replace(/^#\/?/, ""));
+});
+window.addEventListener("hashchange", () => {
+  steps = goingBack ? Math.max(0, steps - 1) : steps + 1;
+  goingBack = false;
+  render(false);
+});
+document.getElementById("collapse").addEventListener("click", () => {
+  document.body.classList.toggle("mini");
+  localStorage.setItem("koa-menu-mini", document.body.classList.contains("mini") ? "1" : "");
+});
+if (localStorage.getItem("koa-menu-mini")) document.body.classList.add("mini");
+let typing = null;
+search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => render(true), 150); });
+document.addEventListener("visibilitychange", () => !document.hidden && render(true));
+render(false);

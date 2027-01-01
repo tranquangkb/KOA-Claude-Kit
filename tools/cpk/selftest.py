@@ -56,6 +56,71 @@ def hook(root, tool, role, **inp):
     return sh([sys.executable, ".claude/hooks/enforce_roles.py"], root, json.dumps(data)).returncode
 
 
+def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
+    """The live progress page: secrets hidden, the sub-agent hook, a read-only server on 127.0.0.1."""
+    import socket  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    sys.path.insert(0, str(KIT / "tools/status"))
+    from redact import redact  # noqa: PLC0415
+    leaked = redact("password = hunter2xyz ghp_" + "a" * 36 + " AKIA" + "B" * 16 + " https://u:pw123@h/x")
+    ok("hunter2xyz" not in leaked and "ghp_" not in leaked and "AKIA" not in leaked and "pw123" not in leaked,
+       "the progress page hides passwords, tokens and keys before it stores or shows them")
+    s = json.loads((mono / ".claude/settings.json").read_text())
+    ok(all("log_agent.py" in json.dumps(s["hooks"].get(ev, [])) for ev in ("PreToolUse", "PostToolUse"))
+       and (mono / "tools/status/serve.py").exists(), "init wires the sub-agent log hook and copies the progress page")
+    site = tmp / "progress"
+    shutil.copytree(KIT, site, ignore=shutil.ignore_patterns(".git", "__pycache__", ".cpk"))
+    hookf = site / ".claude/hooks/log_agent.py"
+    env = {"CPK_TASK": "T001"}
+    call = {"tool_name": "Task", "tool_use_id": "toolu_x", "cwd": str(site),
+            "tool_input": {"subagent_type": "tester", "description": "Run tests", "prompt": "run"}}
+    r1 = sh([sys.executable, str(hookf)], site, inp=json.dumps({**call, "hook_event_name": "PreToolUse"}), env=env)
+    r2 = sh([sys.executable, str(hookf)], site, env=env, inp=json.dumps({**call, "hook_event_name": "PostToolUse",
+            "tool_response": {"content": [{"type": "text", "text": "12 passed, token=ghp_" + "b" * 36}]}}))
+    r3 = sh([sys.executable, str(hookf)], site, inp="not json")
+    rec = json.loads((site / ".cpk/live/T001/agents/toolu_x-tester.json").read_text())
+    ok(r1.returncode == r2.returncode == r3.returncode == 0 and rec["status"] == "done" and "12 passed" in rec["output"]
+       and "ghp_" not in rec["output"] and (site / ".cpk/live/.gitignore").exists(),
+       "the hook records a sub-agent's output, hides secrets, keeps the log out of git and never blocks")
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    srv = subprocess.Popen([sys.executable, "tools/status/serve.py", "--port", str(port)], cwd=site,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        def get(path, host=None, method="GET"):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
+                                         headers={"Host": host} if host else {})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310  (local test server)
+                    return res.status, res.read().decode()
+            except urllib.error.HTTPError as e:
+                return e.code, ""
+        for _ in range(50):
+            try:
+                if get("/api/board")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        code, body = get("/api/board")
+        board = json.loads(body) if code == 200 else {}
+        cols = board.get("columns", {})
+        t1 = json.loads(get("/api/task/T001")[1] or "{}")
+        ag = json.loads(get("/api/agent/T001/toolu_x-tester.json")[1] or "{}")
+        ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
+                                                                        for t in c["tasks"])
+           and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200,
+           "the progress page serves the task board, a task's history and a sub-agent's output")
+        ok(get("/api/board", host="evil.example")[0] == 403 and get("/api/board", method="POST")[0] == 405
+           and get("/api/agent/T001/..%2F..%2Fsecrets.json")[0] == 404 and get("/api/task/../../etc")[0] == 404,
+           "the progress page is read-only, refuses other Host names and paths outside its folders")
+    finally:
+        srv.terminate()
+        srv.wait(timeout=10)
+
+
 def fake_claude(tmp: pathlib.Path, answers: dict) -> pathlib.Path:
     """A fake `claude` that answers by the JSON schema's title (koa-knowledge, cpk-proposal, cpk-plan)."""
     d = tmp / "fake-answers"
@@ -92,6 +157,7 @@ def main() -> int:
                     ".claude/agents/reviewer.md", ".github/workflows/ci.yml", ".pre-commit-config.yaml", ".cpk/kit.json"):
             ok((mono / rel).exists(), f"{rel} exists")
         ok(sh(["bash", "-n", "gates/run_gates.sh"], mono).returncode == 0, "gates/run_gates.sh is valid bash")
+        progress_page(tmp, mono)
         s = json.loads((mono / ".claude/settings.json").read_text())
         ok("enforce_roles.py" in json.dumps(s["hooks"]), "settings wire the enforce_roles hook")
         ok(any(d.startswith("Read(./node_modules") for d in s["permissions"]["deny"]), "reading node_modules is denied")
