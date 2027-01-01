@@ -1,6 +1,6 @@
 {
  "koa_version": "3.0.0",
- "updated": "2026-12-30T08:01:58+00:00",
+ "updated": "2027-01-01T05:05:49+00:00",
  "summary": "invoice-reader reads PDF supplier invoices and exports one CSV row per invoice (number, date, seller, total, VAT) for accounting, on company machines only.",
  "items": [
   {
@@ -109,7 +109,10 @@
    "extracted_at": "2026-12-30T08:01:57+00:00",
    "seen_in_last_extract": true,
    "approved_by": "Alex",
-   "approved_at": "2026-12-30T08:01:58+00:00"
+   "approved_at": "2026-12-30T08:01:58+00:00",
+   "trace_up": [
+    "REQ-003"
+   ]
   },
   {
    "type": "constraint",
@@ -131,7 +134,10 @@
    "extracted_at": "2026-12-30T08:01:57+00:00",
    "seen_in_last_extract": true,
    "approved_by": "Alex",
-   "approved_at": "2026-12-30T08:01:58+00:00"
+   "approved_at": "2026-12-30T08:01:58+00:00",
+   "trace_up": [
+    "REQ-001"
+   ]
   },
   {
    "type": "glossary",

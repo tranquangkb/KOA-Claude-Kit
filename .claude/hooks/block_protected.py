@@ -17,7 +17,11 @@ _cfg = pathlib.Path(__file__).resolve().parents[1] / "protected-paths.txt"
 if _cfg.exists():
     PROTECTED = tuple(l.strip() for l in _cfg.read_text(encoding="utf-8").splitlines()
                       if l.strip() and not l.strip().startswith("#"))
-BANNED = [r"\bgit\s+push\b", r"\bgit\s+merge\b", r"\bcurl\b", r"\bwget\b", r"rm\s+-rf\s+/"]
+BANNED = [r"\bgit\s+push\b", r"\bgit\s+merge\b", r"\bcurl\b", r"\bwget\b", r"rm\s+-rf\s+/",
+          # only a person records a workflow approval (KOA: never record an approval for someone)
+          r"workflow\.py\b.*\b(approve|reject)\b"]
+# Files that only a Kit script writes: Claude records workflow steps with tools/koa/workflow.py.
+TOOL_ONLY = {"07_Assurance/WORKFLOW_LOG.md": "python3 tools/koa/workflow.py start|done|block <step>"}
 
 try:
     data = json.load(sys.stdin)
@@ -33,6 +37,10 @@ if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
     for p in PROTECTED:
         if f"/{p}" in f"/{path}" :
             print(f"Blocked: {path} is a protected path ({p}). Write a proposal in OPEN.md.", file=sys.stderr)
+            sys.exit(2)
+    for p, use in TOOL_ONLY.items():
+        if path.endswith(p):
+            print(f"Blocked: {path} is written only by a script; use: {use}", file=sys.stderr)
             sys.exit(2)
 
 if tool == "Bash":

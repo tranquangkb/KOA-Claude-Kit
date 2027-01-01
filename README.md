@@ -21,6 +21,12 @@ agents and gates, and drafts a plan. People stay in charge of every decision tha
 
 - **No fact without a source.** Requirements, constraints and terms are extracted from your documents and code, each
   with a quote that a script found in its source (KOA built in). Anything without one goes to `OPEN.md`, not into the plan.
+- **One KOA standard, here and in Copilot.** The knowledge is also written as a Markdown pack, and reports and documents
+  follow one output standard (modes, templates, a 14-check quality gate), shared file for file with
+  [KOA-M365-Agent](https://github.com/tranquangkb/KOA-M365-Agent) for Microsoft 365 Copilot.
+- **A workflow per project, from a BPMN file.** Draw the project's workflow in BPMN 2.0; Claude does only the current
+  step, records it, and stops at approval steps, which only a person records. It follows the file; it is not a BPMN
+  engine.
 - **Agents with limits.** One agent role per tech stack, each allowed to edit only its folders; hooks, a sandbox and a
   read-only reviewer back that up.
 - **Done means evidence.** Gates (build, clean code, coverage, security, knowledge...) write logs per task; a gate that
@@ -93,7 +99,8 @@ through `start`, with every file the Kit wrote and a script that replays them of
 | Gates | 17 shared names (GT-CHECK replaces GT-BUILD for document projects); results PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/configuration.md](docs/configuration.md#gates) |
 | Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Tools | setup, knowledge (KOA), model per role and agent audit, orchestrator, status page, CI generator | `tools/` |
-| Self-test | 117 cases | `python3 tools/cpk/selftest.py` |
+| KOA standard shared with KOA-M365-Agent | knowledge standard and checker, BPMN workflows, output standard and templates | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
+| Self-test | 128 cases | `python3 tools/cpk/selftest.py` |
 
 A missing language becomes a skeleton you complete with `/cpk-stack`.
 
@@ -115,7 +122,7 @@ layout automatically. Details: [docs/install.md](docs/install.md#upgrade-the-kit
 | Install per OS, gate tools, every option, existing installs, upgrading | [docs/install.md](docs/install.md) |
 | The two layers, who edits what, daily work, status page, tokens and cost | [docs/operations.md](docs/operations.md) |
 | Stacks, packs, `roles.yaml`, adding a stack, gates, CI, SharePoint | [docs/configuration.md](docs/configuration.md) |
-| Knowledge (KOA): ids, statuses, quotes, approval, GT-KB | [docs/koa.md](docs/koa.md) |
+| Knowledge (KOA): ids, statuses, quotes, approval, the Markdown pack, project workflow (BPMN), output standard, GT-KB | [docs/koa.md](docs/koa.md) |
 | Guard rails, what waits for the approver, troubleshooting, limits | [docs/safety.md](docs/safety.md) |
 | Orchestrator details, testing with a fake Claude | [tools/orchestrator/README.md](tools/orchestrator/README.md) |
 
