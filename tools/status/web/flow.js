@@ -254,7 +254,12 @@ const FLOW = (() => {
       svg.append(s("path", { d, class: "flow" + (no ? " no" : ""), "marker-end": "url(#arr2)" }));
       if (f.name) {
         const [a, b] = [f.points[0], f.points[1] || f.points[0]];
-        svg.append(s("text", { x: (a[0] + b[0]) / 2 + 4, y: (a[1] + b[1]) / 2 - 6, class: "flow-label" + (no ? " no" : "") }, cut(f.name, 18)));
+        const c = f.points[2];
+        // a short drop out of a gateway would put the label on the gateway's own name: label the turn instead
+        const short = a[0] === b[0] && Math.abs(b[1] - a[1]) < 60 && c && c[1] === b[1];
+        svg.append(s("text", short ? { x: c[0] < b[0] ? b[0] - 48 : b[0] + 48, y: b[1] + 15, class: "flow-label" + (no ? " no" : ""),
+          "text-anchor": c[0] < b[0] ? "end" : "start" }
+          : { x: (a[0] + b[0]) / 2 + 4, y: (a[1] + b[1]) / 2 - 6, class: "flow-label" + (no ? " no" : "") }, cut(f.name, 18)));
       }
     }
     for (const a of assoc) svg.append(s("path", { d: "M" + a.points.map((p) => `${p[0]} ${p[1]}`).join("L"), class: "assoc" }));
@@ -275,11 +280,13 @@ const FLOW = (() => {
       } else {
         const tag = n.prefix ? `${n.prefix}:${n.ref}` : "";
         g = s("g", { class: cls }, s("rect", { x: b.x, y: b.y, width: b.width, height: b.height, rx: 10 }),
-          tag ? s("text", { x: b.x + 8, y: b.y + 18, class: "t2" }, cut(tag, 20)) : null,
+          tag ? s("text", { x: b.x + 8, y: b.y + 18, class: "t2" }, cut(tag, n.approval ? 14 : 20)) : null,
           wrap2(n.label || n.name, 17).map((line, i) => s("text", { x: b.x + 8, y: b.y + (tag ? 38 : 30) + i * 16, class: "t1" }, line)),
           n.tag === "subProcess" ? [s("rect", { x: cx - 7, y: b.y + b.height - 16, width: 14, height: 14, class: "plus" }),
             s("path", { d: `M${cx - 4} ${b.y + b.height - 9}H${cx + 4}M${cx} ${b.y + b.height - 13}V${b.y + b.height - 5}`, class: "plus-mark" })] : null,
-          n.approval ? s("text", { x: b.x + b.width - 8, y: b.y + 18, class: "t2", "text-anchor": "end" }, "person") : null);
+          n.approval ? s("g", { class: "who" }, s("title", {}, "a person's step"),  // BPMN user task: a small person
+            s("circle", { cx: b.x + b.width - 13, cy: b.y + 10, r: 3.2 }),
+            s("path", { d: `M${b.x + b.width - 19} ${b.y + 20}c0-4 3-6 6-6s6 2 6 6z` })) : null);
       }
       g.prepend(s("title", {}, [n.name, st === "todo" ? "not started" : st === "plain" ? "" : st].filter(Boolean).join("\n")));
       const a = s("a", { href: "#", class: "node-link", tabindex: 0 }, g);

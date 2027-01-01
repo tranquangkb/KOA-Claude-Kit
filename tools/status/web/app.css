@@ -282,3 +282,4 @@ h2.sec { margin:18px 4px 8px; font-size:15px }
 .steps.plain li::before { display:none }
 .steps.plain { border-left:0; padding-left:0 }
 .ci-jobs > li { flex-direction:column; align-items:flex-start }
+.bpmn .node .who circle, .bpmn .node .who path { fill:var(--muted); stroke:none; stroke-dasharray:none }

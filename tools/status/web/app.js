@@ -79,8 +79,8 @@ async function boardView() {
         h("div", { class: "meta" },
           t.running.length ? [h("span", { class: "dot" }), t.running.join(", ") + " running"] : null,
           Object.entries(t.gates).map(([g, r]) => h("span", { class: "g " + (TONE[r] || "idle"), title: g + " " + r }, g.slice(3))),
-          t.rounds ? `round ${t.rounds}/${t.max_rounds}` : null,
-          t.usd ? `${t.usd.toFixed(2)} USD` : null),
+          t.rounds ? h("span", {}, `round ${t.rounds}/${t.max_rounds}`) : null,
+          t.usd ? h("span", {}, `${t.usd.toFixed(2)} USD`) : null),
         t.reason ? h("div", { class: "reason" }, t.reason) : null));
     return h("div", { class: "col " + key }, h("h2", {}, h("i", {}), h("span", {}, col.title), h("em", {}, cards.length)),
       cards.length ? cards : empty("None"));
