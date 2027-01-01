@@ -7,6 +7,22 @@ version a project records when it installs or upgrades the Kit.
 ## [Unreleased]
 
 ### Added
+- One KOA standard shared with [KOA-M365-Agent](https://github.com/tranquangkb/KOA-M365-Agent): the knowledge standard,
+  its templates and example pack (`tools/koa/standard/`), `tools/koa/check_knowledge.py` (checks KC-01 to KC-20),
+  `tools/koa/koa_bpmn.py`, the output standard and four document templates (`templates/koa-output/`) are the same as
+  in that repository. `koa-shared.json` records them with their hashes; `tools/koa/check_shared.py` (in the self-test)
+  fails when one changed here only.
+- `koa.py export-md` writes `kb/knowledge.json` as a Markdown knowledge pack in `kb/10_KOA_Standard_Knowledge/`
+  (constraints become rules RUL, modules components CMP, terms glossary rows, risks and assumptions RAID rows,
+  unsourced items, conflicts and questions gap rows); `write`, `approve` and `link` refresh it. `koa.py link` records
+  trace links. GT-KB also fails when the pack is out of date or fails a check of the standard. This repository's
+  sample knowledge now has its pack, with the two constraints linked to requirements.
+- A workflow per project in BPMN 2.0: `kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn` (protected) is
+  the source, `WORKFLOW.md` its generated step table. `tools/koa/workflow.py` shows the current step, records steps in
+  `07_Assurance/WORKFLOW_LOG.md`, and refuses a step out of order or DONE on an approval step. The hook blocks Claude
+  from running `workflow.py approve` or `reject` and from editing the log, so only a person records an approval.
+  Follow-the-file, not a BPMN engine.
+- Core rules 9 and 10: documents follow the output standard; a project workflow is followed step by step.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.
 - Docs: protect `main` so it takes changes only through pull requests that pass CI.
@@ -17,6 +33,10 @@ version a project records when it installs or upgrades the Kit.
   that writes to the repo and uses the owner's Claude plan.
 
 ### Changed
+- `gates/koa-gate-map.yaml`: the module names K00-K14 are the package's (for example K08 is Review and Assurance, not
+  planning), taken from KOA-M365-Agent's spec, which is checked against the package core; the package file name and
+  the unverified hash are removed. KOA's version is 0.7.0, as in KOA-M365-Agent (`KOA_VERSION` in `koa.py`).
+- `docs/koa.md`: the Markdown pack, the project workflow, the output standard and what is shared with KOA-M365-Agent.
 - GT-GUARD lets a pull request change protected paths only when it carries the label `protected-change-approved`,
   which only people with write access can add; CI runs again when the label changes.
 

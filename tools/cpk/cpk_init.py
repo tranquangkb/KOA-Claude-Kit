@@ -61,6 +61,8 @@ COPY = {
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
         "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/selftest.py",
         "tools/koa/koa.py", "tools/koa/knowledge_schema.json", "tools/koa/extract_prompt.md",
+        "tools/koa/koa_pack.py", "tools/koa/check_knowledge.py", "tools/koa/koa_bpmn.py", "tools/koa/workflow.py",
+        "tools/koa/standard/", "templates/koa-output/",
         ".claude/skills/cpk-stack/SKILL.md", ".claude/skills/run-gates/SKILL.md",
         ".claude/skills/write-task-brief/SKILL.md", ".claude/skills/write-task-brief/template.md",
         ".claude/skills/cpk-init/SKILL.md", ".claude/skills/cpk-init/interview.md",
@@ -104,7 +106,8 @@ DEFAULTS = {
 ALWAYS_PROTECTED = ["gates/", ".cpk/", ".claude/", "tools/", "templates/prompts/", "CLAUDE.md", ".mcp.json",
                     ".pre-commit-config.yaml", ".gitattributes", ".github/workflows/",
                     ".claude/rules/", ".claude/hooks/", ".claude/settings.json", ".claude/protected-paths.txt",
-                    ".claude/roles.yaml", "kb/knowledge.json", "kb/sources/"]
+                    ".claude/roles.yaml", "kb/knowledge.json", "kb/sources/",
+                    "kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn"]
 
 
 def git_user(target: pathlib.Path) -> str:
@@ -269,6 +272,11 @@ def core_rules(roles: dict) -> str:
 7. Knowledge in `kb/` comes from sources (KOA rules): cite the item ID (REQ-001...) in task briefs; never edit
    `kb/knowledge.json` or `kb/sources/`, and never approve knowledge items yourself.
 8. Write to people (reports, OPEN.md, DECISIONS.md, task briefs) in {lang}.
+9. Reports, decisions, designs and work documents follow `templates/koa-output/KOA_OUTPUT_STANDARD.md`: pick the
+   mode (Brief for management, Working by default, Audit when asked), use its template, end with the `QA:` line.
+10. If `kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn` exists, follow that workflow: run
+   `python3 tools/koa/workflow.py status`, do only the current step, record it with `workflow.py start|done`, and
+   stop at an approval step for a person. This follows the file; it is not a BPMN engine.
 """
 
 
@@ -774,7 +782,8 @@ model: {ag['model']}{f"{chr(10)}effort: {ag['effort']}" if ag.get('effort') else
 
 JSCPD = ("need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 "
          "--ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,"
-         "**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**' .")
+         "**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,"
+         "**/templates/koa-output/**' .")
 
 
 def gate_specs(roles: dict) -> list[dict]:

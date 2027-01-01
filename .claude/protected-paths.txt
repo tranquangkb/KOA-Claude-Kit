@@ -19,3 +19,4 @@ CLAUDE.md
 .claude/roles.yaml
 kb/knowledge.json
 kb/sources/
+kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn

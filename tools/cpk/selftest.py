@@ -72,6 +72,57 @@ def fake_claude(tmp: pathlib.Path, answers: dict) -> pathlib.Path:
     return f
 
 
+def koa_shared_standard(tmp: pathlib.Path) -> None:
+    """The KOA standard shared with KOA-M365-Agent: checker, BPMN workflows, the Markdown pack export."""
+    sys.path.insert(0, str(KIT / "tools/koa"))
+    import check_knowledge as ck  # noqa: PLC0415
+    if (KIT / "koa-shared.json").exists():
+        r = sh([sys.executable, "tools/koa/check_shared.py"], KIT)
+        ok(r.returncode == 0, "the KOA files shared with KOA-M365-Agent match koa-shared.json")
+    example = KIT / "tools/koa/standard/example-pack/01_Active_Projects/Clinic_Booking_Demo/10_KOA_Standard_Knowledge"
+    saved, ck.yaml = ck.yaml, None
+    try:
+        bad = {k: v for k, v in ck.run(example).errors.items() if v and k != "KC-12"}
+    finally:
+        ck.yaml = saved
+    ok(not bad, f"the example pack passes the knowledge checks without PyYAML {bad or ''}")
+    proj = tmp / "koa-pack"
+    shutil.copytree(KIT / "kb", proj / "kb")
+    shutil.copytree(KIT / ".claude", proj / ".claude")
+    shutil.rmtree(proj / "kb/10_KOA_Standard_Knowledge", ignore_errors=True)
+    koa = [sys.executable, str(KOA)]
+    r = sh(koa + ["export-md", "--target", str(proj)], proj)
+    rc = sh(koa + ["check", "--target", str(proj)], proj)
+    ok(r.returncode == 0 and rc.returncode == 0 and (proj / "kb/10_KOA_Standard_Knowledge/00_INDEX.md").exists(),
+       "koa.py export-md writes a Markdown pack that passes GT-KB")
+    rule = next((proj / "kb/10_KOA_Standard_Knowledge/02_Knowledge").glob("RUL-001_*.md"), None)
+    ok(rule is not None and "kit_id: CON-001" in rule.read_text(encoding="utf-8"), "a Kit constraint becomes a rule (RUL)")
+    if rule:
+        rule.write_text(rule.read_text(encoding="utf-8").replace("exact to the cent", "close enough"), encoding="utf-8")
+        ok(sh(koa + ["check", "--target", str(proj)], proj).returncode == 1, "GT-KB fails when the pack is edited by hand")
+        sh(koa + ["export-md", "--target", str(proj)], proj)
+    wf_src = example / "00_Project_Profile/WORKFLOW.bpmn"
+    shutil.copy(wf_src, proj / "kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn")
+    wf = [sys.executable, str(KIT / "tools/koa/workflow.py"), "--target", str(proj)]
+    ok(sh(wf + ["sync"], proj).returncode == 0, "workflow.py sync writes WORKFLOW.md from WORKFLOW.bpmn")
+    early = sh(wf + ["done", "Task_BuildFeature", "--evidence", "x"], proj)
+    ok(early.returncode != 0 and "not ready" in (early.stdout + early.stderr), "workflow.py refuses a step out of order")
+    sh(wf + ["done", "Task_WriteRequirements", "--evidence", "REQ-001"], proj)
+    sh(wf + ["done", "Task_DraftDesign", "--evidence", "note"], proj)
+    self_ok = sh(wf + ["done", "Task_ApproveDesign"], proj)
+    ok(self_ok.returncode != 0, "workflow.py refuses DONE on an approval step")
+    ok(sh(wf + ["approve", "Task_ApproveDesign", "--by", "Alex"], proj).returncode == 0
+       and sh(koa + ["check", "--target", str(proj)], proj).returncode == 0, "a person's approval lets the workflow go on")
+    blocked = sh([sys.executable, str(KIT / ".claude/hooks/block_protected.py")], proj,
+                 inp=json.dumps({"tool_name": "Bash", "tool_input": {"command": "python3 tools/koa/workflow.py approve Task_A --by X"}}))
+    edit = sh([sys.executable, str(KIT / ".claude/hooks/block_protected.py")], proj,
+              inp=json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(proj / "kb/10_KOA_Standard_Knowledge/07_Assurance/WORKFLOW_LOG.md")}}))
+    ok(blocked.returncode == 2 and edit.returncode == 2, "Claude cannot approve a workflow step or edit the workflow log")
+    gm = (KIT / "gates/koa-gate-map.yaml").read_text(encoding="utf-8")
+    ok("K08_review_assurance" in gm and "package_sha256" not in gm and "3.0.0" not in gm,
+       "the KOA gate map uses the package's module names and no package hash")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cpk-selftest-"))
     try:
@@ -156,7 +207,7 @@ def main() -> int:
             f.write("\nA protected change.\n")
         sh(["git", "add", "-A"], mdl)
         sh(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "protected"], mdl)
-        env = {**os.environ, "BASE_REF": "HEAD~1"}
+        env = {**os.environ, "BASE_REF": "HEAD~1", "GUARD_APPROVED": ""}  # CI on a labeled PR sets it
         g1 = sh(["bash", "gates/run_gates.sh", "--task", "g1", "--only", "GT-GUARD"], mdl, env=env)
         g2 = sh(["bash", "gates/run_gates.sh", "--task", "g2", "--only", "GT-GUARD"], mdl, env={**env, "GUARD_APPROVED": "true"})
         ci = (mdl / ".github/workflows/ci.yml").read_text()
@@ -498,6 +549,7 @@ def main() -> int:
         gi = (mono / ".gitignore").read_text()
         ok("/status/" in gi and "\nstatus/" not in gi, ".gitignore ignores the root status/ only, not tools/status/")
         ok(not left, f"all scaffold placeholders are known ({', '.join(left) or 'none left'})")
+        koa_shared_standard(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"{str(len(fails)) + ' case(s) failed' if fails else 'All cases pass'}")
