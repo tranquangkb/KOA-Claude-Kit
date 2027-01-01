@@ -102,6 +102,9 @@ and refreshes every 5 seconds:
 - **Agent, gate run, CI run:** what a sub-agent did step by step; each gate command with its tool, exit code, time
   and findings; each CI job of `ci.yml` with its steps, gates and artifact. Gates that did not run show as "not run"
   with the reason.
+- **Workflow:** the project's delivery workflow (`.claude/delivery/WORKFLOW.bpmn`) with its versions and approvals,
+  the four templates, an export for bpmn.io or Camunda, and a check of a file you pick. Importing a new version is
+  the approver's command at a terminal; each task keeps the version it started with.
 - **Gates:** every gate in the order it runs, when it runs, which CI job runs it, its commands per stack and the files
   it writes, read from `gates/` and `.github/workflows/ci.yml`.
 
