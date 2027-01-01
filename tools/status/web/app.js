@@ -31,7 +31,8 @@ async function api(path) {
 }
 
 const TONE = { PASS: "good", FAIL: "bad", NOT_RUN: "idle", STALE: "warn", success: "good", failure: "bad",
-  cancelled: "idle", skipped: "idle", done: "good", failed: "bad", running: "warn" };
+  cancelled: "idle", skipped: "idle", done: "good", failed: "bad", running: "warn", in_progress: "warn", queued: "warn",
+  waiting: "warn", pending: "warn" };
 const chip = (text, tone) => h("span", { class: "chip " + (tone || TONE[text] || "idle") }, text);
 const when = (s) => (s || "").replace("T", " ").slice(0, 16);
 const q = () => search.value.trim().toLowerCase();
@@ -73,11 +74,12 @@ async function taskView(id) {
   const r = t.row || {};
   document.getElementById("title").textContent = `${id} ${r.title || ""}`;
   const running = t.agents.filter((a) => a.status === "running");
+  const last = t.history.filter((e) => e.at).at(-1) || t.history.at(-1);  // steps without a time (a review file) sort last
   const now = h("div", { class: "panel" }, h("h2", {}, "Now"),
     h("dl", {},
       h("dt", {}, "Status"), h("dd", {}, r.status ? chip(r.status, r.status === "merged" ? "good" : /block|fail/.test(r.status) ? "bad" : "warn") : "-"),
       h("dt", {}, "Running"), h("dd", {}, running.length ? running.map((a) => [h("span", { class: "dot" }), " ", link(`#/task/${id}/agent/${a.file}`, a.agent), " "]) : "nothing"),
-      h("dt", {}, "Last step"), h("dd", {}, t.history.length ? `${when(t.history.at(-1).at)} ${t.history.at(-1).kind}: ${t.history.at(-1).text}` : "-"),
+      h("dt", {}, "Last step"), h("dd", {}, last ? `${when(last.at)} ${last.kind}: ${last.text}` : "-"),
       h("dt", {}, "Rounds"), h("dd", {}, r.rounds ? `${r.rounds}/${r.max_rounds}` : "-"),
       h("dt", {}, "Review"), h("dd", {}, r.review || "-"),
       h("dt", {}, "Cost"), h("dd", {}, r.usd !== undefined ? `${r.usd.toFixed(2)} USD, ${r.tokens} tokens` : "-")),
