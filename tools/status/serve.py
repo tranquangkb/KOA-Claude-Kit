@@ -32,6 +32,7 @@ import urllib.parse
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import build_status  # noqa: E402
+import catalog  # noqa: E402
 import live  # noqa: E402
 from redact import redact  # noqa: E402
 
@@ -77,15 +78,30 @@ def all_tasks_with_live() -> list[str]:
 
 
 def gate_runs(task: str) -> list[dict]:
+    """The runs in evidence/<task>/summary.md. run_task.py writes GT-SCOPE (checked after the coder, before the gates)
+    between runs: such a line belongs to the run after it, or to the last run when no run follows yet."""
     text = build_status.read(ROOT / "evidence" / task / "summary.md")
-    runs = []
-    for m in re.finditer(r"^## (\S+)(?: sha=(\S+))?\n(.*?)(?=^## |\Z)", text, re.M | re.S):
-        stamp, sha, body = m.group(1), m.group(2) or "", m.group(3)
-        results = re.findall(r"^(GT-[A-Z0-9]+)\s+(PASS|FAIL|NOT_RUN)(.*)$", body, re.M)
-        log = f"{stamp}.log"
-        runs.append({"stamp": stamp, "sha": sha, "results": [{"gate": g, "result": r, "note": n.strip()}
-                                                             for g, r, n in results],
-                     "log": log if (ROOT / "evidence" / task / log).exists() else ""})
+    runs: list[dict] = []
+    scope: list[dict] = []
+    for line in text.splitlines():
+        m = re.match(r"^## (\S+)(?: sha=(\S+))?", line)
+        if m:
+            stamp = m.group(1)
+            log = f"{stamp}.log"
+            runs.append({"stamp": stamp, "sha": m.group(2) or "", "results": scope,
+                         "log": log if (ROOT / "evidence" / task / log).exists() else ""})
+            scope = []
+            continue
+        m = re.match(r"^(GT-[A-Z0-9-]+)\s+(PASS|FAIL|NOT_RUN)(.*)$", line)
+        if not m:
+            continue
+        item = {"gate": m.group(1), "result": m.group(2), "note": m.group(3).strip()}
+        if item["gate"] == "GT-SCOPE":
+            scope.append(item)
+        elif runs:
+            runs[-1]["results"].append(item)
+    if scope and runs:
+        runs[-1]["results"] += scope
     return runs
 
 
@@ -208,14 +224,8 @@ COUNTS = [(re.compile(r"\b(\d+) passed\b"), "passed"), (re.compile(r"\b(\d+) fai
 
 
 def tool_of(cmd: str) -> str:
-    """The program a gate command runs, after the for_stack and need guards."""
-    parts = [p.strip().lstrip("!").strip() for p in re.split(r"&&|;", cmd) if p.strip()]
-    parts = [p for p in parts if not re.match(r"^(for_stack|need|need_py|!|if|then|else|fi)\b", p)] or parts
-    words = (parts[0].split() if parts else []) or ["?"]
-    if words[0] in ("python", "python3", "py", "npx", "uv", "uvx", "poetry", "pnpm", "npm", "yarn", "bash", "sh"):
-        rest = [w for w in words[1:] if not w.startswith("-") and w not in ("run", "exec")]
-        return rest[0] if rest else words[0]
-    return words[0]
+    """The programs a gate command runs, after the for_stack and need guards (e.g. "ruff, selftest")."""
+    return ", ".join(catalog.program_of(cmd)) or "shell"
 
 
 def gate_detail(task: str, name: str) -> dict:
@@ -326,6 +336,7 @@ def ci_jobs(run_id: int) -> dict:
     except (RuntimeError, subprocess.SubprocessError, json.JSONDecodeError):
         arts = []
     jobs = []
+    wf = catalog.ci_workflow(ROOT)
     for j in data.get("jobs", []):
         notes = []
         if j.get("conclusion") and j.get("conclusion") != "success":
@@ -343,16 +354,33 @@ def ci_jobs(run_id: int) -> dict:
                      "annotations": [{"level": a.get("annotation_level", ""), "file": a.get("path", ""),
                                       "line": a.get("start_line"), "title": redact(a.get("title") or ""),
                                       "message": redact((a.get("message") or "")[:400])} for a in notes
-                                     if isinstance(a, dict)]})
+                                     if isinstance(a, dict)],
+                     "declared": next((d["id"] for d in wf["jobs"] if j.get("name", "") == d["id"]
+                                       or j.get("name", "").startswith(d["id"] + " (")), ""),
+                     "gates": job_gates(repo, j)})
     return {"run": run_id, "workflow": run.get("name", ""), "event": run.get("event", ""),
             "branch": run.get("head_branch", ""), "sha": (run.get("head_sha") or "")[:8],
             "title": redact(run.get("display_title") or ""), "attempt": run.get("run_attempt", 1),
             "status": run.get("status", ""), "conclusion": run.get("conclusion") or "",
             "at": run.get("created_at", ""), "seconds": secs_between(run.get("run_started_at") or run.get("created_at"),
                                                                      run.get("updated_at")),
-            "jobs": jobs,
+            "jobs": jobs, "workflow_file": wf,
             "artifacts": [{"name": a.get("name", ""), "bytes": a.get("size_in_bytes", 0), "expired": a.get("expired", False)}
                           for a in arts]}
+
+
+def job_gates(repo: str, j: dict) -> list[dict]:
+    """Gate results a CI job printed (run_gates.sh writes 'GT-X PASS|FAIL|NOT_RUN' lines); none while it runs."""
+    if j.get("status") != "completed" or j.get("conclusion") == "skipped":
+        return []
+    try:
+        text = gh_get(f"repos/{repo}/actions/jobs/{j['id']}/logs", raw=True)
+    except (RuntimeError, subprocess.SubprocessError, OSError):
+        return []
+    out = []
+    for g, res, note in re.findall(r"^\S*\s?(GT-[A-Z0-9-]+) (PASS|FAIL|NOT_RUN)(.*)$", str(text), re.M):
+        out.append({"gate": g, "result": res, "note": redact(note.strip())[:200]})
+    return out
 
 
 def ci_log(job_id: int) -> dict:
@@ -453,6 +481,7 @@ def output_file(task: str, stamp: str, token: str) -> dict:
 
 ROUTES = [
     (re.compile(r"^/api/board$"), lambda m: board()),
+    (re.compile(r"^/api/gates$"), lambda m: catalog.catalog(ROOT)),
     (re.compile(r"^/api/task/(T\d{3,}|adhoc)$"), lambda m: task_detail(m.group(1))),
     (re.compile(r"^/api/agents$"), lambda m: {"agents": recent_agents()}),
     (re.compile(r"^/api/agent/(T\d{3,}|adhoc)/([\w.-]{1,120}\.json)$"), lambda m: agent_detail(m.group(1), m.group(2))),

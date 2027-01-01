@@ -129,6 +129,14 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
   đang chạy. Sơ đồ nằm trên cùng ở màn task, màn agent và màn Agents (task đang chạy).
 - **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
   gate trên máy và các lần chạy GitHub Actions.
+- **Gates:** mọi gate của dự án theo đúng thứ tự `gates/run_gates.sh` chạy, rồi các gate của orchestrator (GT-IN,
+  GT-SCOPE, GT-REVIEW, GT-HUMAN): gate kiểm gì, chạy khi nào (mọi lần, chỉ lần chạy đủ, hay khi task yêu cầu), job CI
+  nào chạy nó, lệnh theo từng stack và công cụ, file nó ghi ra và gate KOA tương ứng. Bên dưới là các job CI trong
+  `.github/workflows/ci.yml` theo thứ tự, kèm job phải chờ, điều kiện, giới hạn thời gian, gate, các bước và
+  artifact. Tất cả đọc từ chính các file đó, nên đúng là thứ đang chạy.
+- **Lượt gate và lượt CI:** mỗi lượt hiện đủ mọi gate của dự án; gate không chạy ghi "not run" kèm lý do (`--quick`,
+  thiếu công cụ, job CI này không chạy gate đó). Lượt CI hiện mọi job mà ci.yml khai báo, theo thứ tự, gate của mỗi
+  job đọc từ log của job; job không chạy thì ghi lý do (không stack nào đổi, còn chờ job khác).
 - **Agent:** phần tóm tắt ở trên cùng: kết quả (dòng đầu câu trả lời), số file đã sửa, số lệnh đã chạy, test và gate
   đạt hay trượt, số lỗi, thời gian và token. Bên dưới là các bước agent đã làm (đọc, sửa, chạy), bước lỗi được tô đỏ;
   các bước lấy từ transcript của agent con khi Claude Code cho biết đường dẫn, nếu không thì lấy từ lệnh và file có
