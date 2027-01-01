@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """KOA knowledge layer of KOA Kit.
 
-The Kit carries the knowledge logic of KOA (Knowledge Orchestration & Assurance) v3.0.0 in a small, offline form:
-source intake with hashes (KOA module K01), stable IDs (K02), a candidate -> approved lifecycle (K03), extraction of
-candidates from sources (K04), stale detection when a source changes (K14) and traceability from requirements to
-tasks (gate G03). See docs/koa.md.
+The Kit carries the knowledge logic of KOA (Knowledge Orchestration & Assurance) 0.7.0 in a small, offline form:
+source intake with hashes (KOA module K01), stable IDs (K02), a candidate -> approved lifecycle with stale detection
+when a source changes (K03), extraction of candidates from sources (K04) and traceability from requirements to tasks
+(gate G03). The knowledge is also written as a Markdown pack in the KOA knowledge standard shared with
+KOA-M365-Agent (koa_pack.py, tools/koa/standard/). See docs/koa.md.
 
   python tools/koa/koa.py extract [--target .] [--code] [--lang en]    # Claude (read-only) -> .cpk/start/knowledge.raw.json
   python tools/koa/koa.py write   [--target .] [--raw FILE]            # check quotes, write kb/knowledge.json + kb/*.md
   python tools/koa/koa.py check   [--target .] [--strict] [--update]   # gate GT-KB: stale sources, coverage by tasks
   python tools/koa/koa.py approve REQ-001 CON-002 --by "<name>" [--force]
+  python tools/koa/koa.py link    CON-002 --up REQ-001                  # trace link (the pack's trace_up)
+  python tools/koa/koa.py export-md [--project NAME]                    # kb/10_KOA_Standard_Knowledge/ (Markdown)
   python tools/koa/koa.py list    [--type requirement] [--status candidate]
 
 Documents are first converted to Markdown in kb/sources/ by tools/kb/build_kb.py (hash per file in manifest.json).
@@ -42,7 +45,7 @@ SCHEMA = HERE / "knowledge_schema.json"
 PROMPT = HERE / "extract_prompt.md"
 KNOWLEDGE = "kb/knowledge.json"
 RAW = ".cpk/start/knowledge.raw.json"
-KOA_VERSION = "3.0.0"  # KOA version whose logic this file follows
+KOA_VERSION = "0.7.0"  # KOA version whose logic this file follows (KOA-M365-Agent uses the same number)
 PREFIX = {"requirement": "REQ", "constraint": "CON", "decision": "DEC", "glossary": "TERM", "risk": "RISK",
           "assumption": "ASM", "module": "MOD", "interface": "API"}
 SECRET = re.compile(r"(^|/)(\.env[^/]*|.*\.(pem|key|p12|pfx)|id_rsa[^/]*|\.git)(/|$)", re.I)
@@ -276,7 +279,8 @@ def merge(old: dict, new: dict) -> dict:
             if norm(cur["statement"]) == norm(n["statement"]):
                 cur["sources"] = n["sources"] or cur["sources"]  # refresh hashes and quotes
                 continue
-            rec = {**n, "id": next_id(n["type"]), "supersedes": cur["id"], "extracted_at": t, "seen_in_last_extract": True}
+            rec = {**n, "id": next_id(n["type"]), "supersedes": cur["id"], "extracted_at": t, "seen_in_last_extract": True,
+                   "trace_up": list(cur.get("trace_up", []))}
             items.append(rec)
             continue
         if cur:
@@ -406,6 +410,41 @@ def task_refs(target: pathlib.Path) -> set[str]:
     return refs
 
 
+def project_info(target: pathlib.Path) -> tuple[str, str]:
+    """Project name and approver from .claude/roles.yaml (JSON with # comments), with safe defaults."""
+    p = target / ".claude/roles.yaml"
+    try:
+        text = "\n".join(line for line in p.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+        roles = json.loads(text)
+        return str(roles.get("project", {}).get("name") or target.name), str(roles.get("humans", {}).get("approver") or "approver")
+    except (OSError, ValueError, AttributeError):
+        return target.name, "approver"
+
+
+def link_items(target: pathlib.Path, iid: str, ups: list[str]) -> int:
+    data = load(target)
+    idx = {i["id"]: i for i in data["items"]}
+    if iid not in idx or any(u not in idx for u in ups):
+        print(f"not found: {', '.join(x for x in [iid, *ups] if x not in idx)}")
+        return 1
+    cur = idx[iid].setdefault("trace_up", [])
+    cur += [u for u in ups if u not in cur]
+    save(target, data)
+    print(f"{iid} trace_up: {', '.join(cur)}")
+    return 0
+
+
+def export_md(target: pathlib.Path, project: str | None = None) -> int:
+    import koa_pack  # noqa: PLC0415
+    name, approver = project_info(target)
+    pack = koa_pack.export(target, load(target), target / koa_pack.PACK, project or name, approver)
+    failed = [f"{c} {m}" for c, ms in pack.errors.items() if c != "KC-12" for m in ms]
+    print(f"Wrote {koa_pack.PACK}/ ({len(pack.items)} items); {len(failed)} problem(s)")
+    for f in failed[:20]:
+        print(f"  {f}")
+    return 1 if failed else 0
+
+
 def check(target: pathlib.Path, strict: bool = False, update: bool = False) -> int:
     p = target / KNOWLEDGE
     if not p.exists():
@@ -442,6 +481,11 @@ def check(target: pathlib.Path, strict: bool = False, update: bool = False) -> i
     unsourced = [i["id"] for i in items if i["status"] == "unsourced"]
     if unsourced:
         notes.append(f"unsourced items (not facts until someone gives a source): {', '.join(unsourced[:20])}")
+    import koa_pack  # noqa: PLC0415
+    name, approver = project_info(target)
+    pf, pn = koa_pack.check_pack(target, data, name, approver)
+    fails += pf
+    notes += pn
     if update:
         save(target, data)
     for n in notes:
@@ -513,6 +557,13 @@ def main() -> int:
     a.add_argument("--by", required=True)
     a.add_argument("--force", action="store_true")
     a.add_argument("--target", default=".")
+    lk = sub.add_parser("link", help="record where an item comes from (trace_up in the Markdown pack)")
+    lk.add_argument("id")
+    lk.add_argument("--up", nargs="+", required=True)
+    lk.add_argument("--target", default=".")
+    xm = sub.add_parser("export-md", help="write kb/knowledge.json as a KOA Markdown knowledge pack")
+    xm.add_argument("--target", default=".")
+    xm.add_argument("--project")
     ls = sub.add_parser("list")
     ls.add_argument("--target", default=".")
     ls.add_argument("--type")
@@ -538,11 +589,23 @@ def main() -> int:
         print(summary_text(k, warn))
         data = write(target, k)
         print(f"Wrote {KNOWLEDGE} ({len(data['items'])} items) and kb/*.md")
+        if (target / "kb/10_KOA_Standard_Knowledge").is_dir():
+            export_md(target)
         return 0
     if o.cmd == "check":
         return check(target, o.strict, o.update)
     if o.cmd == "approve":
-        return approve(target, o.ids, o.by, o.force)
+        rc = approve(target, o.ids, o.by, o.force)
+        if (target / "kb/10_KOA_Standard_Knowledge").is_dir():
+            export_md(target)
+        return rc
+    if o.cmd == "link":
+        rc = link_items(target, o.id, o.up)
+        if rc == 0 and (target / "kb/10_KOA_Standard_Knowledge").is_dir():
+            export_md(target)
+        return rc
+    if o.cmd == "export-md":
+        return export_md(target, o.project)
     data = load(target)
     for i in data["items"]:
         if (not o.type or i["type"] == o.type) and (not o.status or i["status"] == o.status):

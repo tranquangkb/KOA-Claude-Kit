@@ -1,33 +1,38 @@
 # Maps KOA (Knowledge Orchestration & Assurance) gates, states and principles to KOA Kit.
 # Kit layer: replaced on upgrade. KOA's logic is built into the Kit in tools/koa/ (KOA_VERSION in koa.py).
-# Source: the KOA v3.0.0 explanatory documents (DOCUMENTATION DRAFT, Dec 2026). The original package and its
-# workflow and gate registry were not available, so this map is not checked against them.
+# The module names, gates and statuses are checked against the core of the KOA package by KOA-M365-Agent
+# (koa/spec/koa.yaml there, "verified_against_package: core only"). The knowledge standard, its checker and the output
+# standard are shared with that repository file for file (koa-shared.json, tools/koa/check_shared.py).
 
 koa_source:
-  version: "3.0.0"
-  documents:
-    - "KOA v3.0.0 detailed architecture and operations (explanatory draft)"
-    - "KOA v3.0.0 Operational Reference v1.2 (explanatory draft)"
-  package: "KOA_v3.0.0_FINAL_GAP_CLOSED_20261031.zip"
-  package_sha256: "e35f8cfda1131125d505cc93d6def49010edd15d2a8dc8607c5fa51ce36306c4"  # as reported by the conversion report, not verified
-  verified_against_registry: false
+  version: "0.7.0"
+  spec: "https://github.com/tranquangkb/KOA-M365-Agent/blob/main/koa/spec/koa.yaml"
+  verified_against_package: "core only (by KOA-M365-Agent)"
+  shared_with_kit: "koa-shared.json: knowledge standard, templates, check_knowledge.py, koa_bpmn.py, output standard"
 
-modules:         # KOA module -> where the Kit implements it
-  K01_source_intake:      "tools/kb/build_kb.py: kb/sources/ with SHA-256 per file, kb/sources/manifest.json, kb/INDEX.md"
-  K02_identity:           "tools/koa/koa.py: stable ids REQ, CON, DEC, TERM, RISK, ASM, MOD, API"
-  K03_lifecycle:          "koa.py: candidate -> approved (by the approver) -> stale -> superseded (copy on write)"
-  K04_extraction:         "koa.py extract: Claude, read-only, JSON schema; every item needs a quote found in its source"
-  K05_conflicts:          "koa.py: conflicts between sources -> OPEN.md (KC-...), never resolved by Claude"
-  K06_questions:          "koa.py: open questions -> OPEN.md (KQ-...)"
-  K07_contract:           "task briefs with the 7 COMPACT_V3 fields (templates/task-brief.md); GT-IN"
-  K08_planning:           "cpk_init.py start: PLAN.md and draft briefs citing knowledge ids"
-  K09_evidence:           "gates/run_gates.sh: evidence/T###/ logs and summary"
-  K10_review:             "orchestrator: reviewer and security-reviewer in read-only sessions"
-  K11_acceptance:         "GT-HUMAN: the approver in .claude/roles.yaml humans.approver; DECISIONS.md"
-  K12_status:             "tools/status/build_status.py: status/index.html"
-  K13_learning:           "state/TRIED.md, agent-memory/"
-  K14_stale_detection:    "koa.py check (GT-KB): an approved item whose source changed or is gone fails"
-  # K00 (governance) is the whole Kit: .claude/rules/kit/00-core.md, protected paths and hooks.
+modules:         # KOA module (name as in the package) -> where the Kit implements it
+  K00_governance_authority:            "the whole Kit: .claude/rules/kit/00-core.md, protected paths, hooks, .claude/roles.yaml (approver)"
+  K01_source_intake_provenance:        "tools/kb/build_kb.py: kb/sources/ with SHA-256 per file, kb/sources/manifest.json, kb/INDEX.md"
+  K02_canonical_registry_metadata:     "tools/koa/koa.py: stable ids; the Markdown pack's 00_INDEX.md and SOURCE_REGISTER.md (koa_pack.py)"
+  K03_knowledge_model_lifecycle:       "koa.py: candidate -> approved (by the approver) -> stale when a source changes -> superseded (copy on write); pack statuses CANDIDATE, VERIFIED, APPROVED, SUPERSEDED, STALE"
+  K04_scan_to_knowledge:               "koa.py extract: Claude, read-only, JSON schema; every item needs a quote found in its source"
+  K05_graph_vector_retrieval:          "not built: trace links only (koa.py link, the pack's TRACE_MATRIX.md); no graph or vector search"
+  K06_decisions_rules_gates_exceptions: "DECISIONS.md, gates/gates.yaml and run_gates.sh, OPEN.md for conflicts (KC-...) and questions (KQ-...)"
+  K07_generation_reconstruction:       "cpk_init.py start: starter code, PLAN.md and task briefs citing knowledge ids; the coder agent"
+  K08_review_assurance:                "reviewer and security-reviewer in read-only sessions (GT-REVIEW); check_knowledge.py KC-01..KC-20"
+  K09_project_isolation_adapters:      "one repo per project; the project layer; the pack kb/10_KOA_Standard_Knowledge/ (project knowledge standard)"
+  K10_reference_knowledge_lessons:     "state/TRIED.md, agent-memory/, the pack's LESSONS.md"
+  K11_artifact_contracts_templates:    "templates/ (task brief, handoff), templates/koa-output/ (output standard and document templates)"
+  K12_security_access_privacy:         "pack security, GT-SEC, block_protected.py, no reading of .env and keys"
+  K13_release_migration_rollback:      "cpk_init.py upgrade (keeps the project layer), CHANGELOG, old releases kept in deliverables/"
+  K14_operations_observability_metrics: "tools/status/build_status.py (status page), state/effort.csv, cpk_init.py audit"
+
+workflow:        # a project's own workflow (KOA knowledge standard, section 8)
+  source: "kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn (BPMN 2.0, protected: the approver changes it)"
+  steps: "WORKFLOW.md, generated from the BPMN file by check_knowledge.py --write (tools/koa/workflow.py sync)"
+  log: "07_Assurance/WORKFLOW_LOG.md, written only by tools/koa/workflow.py; approvals only by a person (hook)"
+  gate: "GT-KB: KC-16 BPMN rules, KC-17 step table matches, KC-20 log keeps the order and the approvals"
+  note: "follow-the-file, not a BPMN engine"
 
 gates:
   G00: { koa: "Baseline Preservation",            cpk: GT-GUARD,   note: "no change to protected paths or the baseline against main" }
@@ -43,6 +48,7 @@ gates:
   G10: { koa: "Authorized Acceptance",            cpk: GT-HUMAN,   note: "the approver decides; recorded in DECISIONS.md" }
   G11: { koa: "Registration / Retrieval Honesty", cpk: status_page, note: "status/index.html and state/STATE.md show the real state" }
   # R1-R6, EG-01-EG-07, VX-V01-V10: KOA calls these separate namespaces; not mapped.
+  # COSK3-G00..COSK3-G19 (registry gates) are project lifecycle gates of the knowledge standard; not mapped to Kit gates.
 
 states:          # KOA state -> how the Kit shows it
   PASS:       { cpk: PASS,    page: "green" }
@@ -51,7 +57,7 @@ states:          # KOA state -> how the Kit shows it
   STALE:      { cpk: STALE,   page: "yellow, 'stale'; evidence or review is for another commit than the current code" }
   OPEN:       { cpk: "OPEN.md", page: "section 'Waiting for the approver'" }
   BLOCKED:    { cpk: blocked, page: "task 'Blocked' with the reason" }
-knowledge_states:  # knowledge items in kb/knowledge.json
+knowledge_states:  # knowledge items in kb/knowledge.json (in the Markdown pack: CANDIDATE, APPROVED, STALE, SUPERSEDED)
   candidate:  "extracted with a found quote; not yet approved; usable as a lead, not as a decision"
   approved:   "approved by the approver; GT-KB fails when its source changes or disappears"
   stale:      "the source changed since approval; approve again or extract again"

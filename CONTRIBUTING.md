@@ -23,6 +23,9 @@ Only the maintainer can start `@claude` on issues and pull requests; mentions by
 - **Two layers.** The Kit layer (`.claude/rules/kit/`, agents, gates, hooks, `tools/`, CI) is replaced on upgrade; the
   project layer (CLAUDE.md, `.claude/rules/project/`, `roles.yaml`, `kb/`, tasks) is never overwritten. Put shared
   behaviour in the Kit layer and keep project data out of it. See [docs/operations.md](docs/operations.md#two-layers).
+- **KOA files shared with KOA-M365-Agent** (listed in `koa-shared.json`: the knowledge standard and checker, the BPMN
+  reader, the output standard and templates): make the same change in that repository in a pull request, run
+  `python3 tools/koa/check_shared.py --update` in both, and link the two pull requests.
 - **New stacks:** draft them with `/cpk-stack`, from official sources, with starter code that passes the stack's checks.
   Store starter test files as `.tmpl` so test runners skip the library copy.
 - **Docs in two languages:** user-facing text is English; keep the Vietnamese pages in `docs/vi/` and `README.vi.md`

@@ -17,7 +17,7 @@ GT-CLEAN:
     - "[python] ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples ."
     - "[python] need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples"
     - "[python] if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi"
-    - "[common] need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 --ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**' ."
+    - "[common] need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 --ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,**/templates/koa-output/**' ."
   when: "every run"
   ci: yes
 GT-COMMIT:

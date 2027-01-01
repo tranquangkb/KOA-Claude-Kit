@@ -21,6 +21,11 @@ quyết mọi việc quan trọng.
 
 - **Không có nguồn thì không thành sự thật.** Yêu cầu, ràng buộc, thuật ngữ được rút từ tài liệu và code, mỗi mục kèm
   câu trích mà script đã tìm thấy trong nguồn (KOA có sẵn trong Kit). Mục nào không có thì vào `OPEN.md`, không vào kế hoạch.
+- **Một chuẩn KOA, ở đây và trong Copilot.** Tri thức còn được ghi thành gói Markdown, báo cáo và tài liệu theo một
+  chuẩn đầu ra (chế độ, mẫu, cổng chất lượng 14 mục), giống từng file với
+  [KOA-M365-Agent](https://github.com/tranquangkb/KOA-M365-Agent) cho Microsoft 365 Copilot.
+- **Mỗi dự án một workflow, từ file BPMN.** Vẽ workflow của dự án bằng BPMN 2.0; Claude chỉ làm bước hiện tại, ghi lại,
+  và dừng ở bước cần duyệt, việc duyệt chỉ người làm. Kit làm theo file, không phải engine BPMN.
 - **Agent có giới hạn.** Mỗi tech stack một vai agent, chỉ được sửa thư mục của mình; hook, sandbox và reviewer chỉ đọc
   giữ thêm một lớp.
 - **Xong nghĩa là có bằng chứng.** Gate (build, code sạch, độ phủ, bảo mật, tri thức...) ghi log theo task; gate chưa
@@ -93,7 +98,8 @@ qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần 
 | Gate | 17 tên dùng chung (dự án tài liệu dùng GT-CHECK thay GT-BUILD); kết quả PASS, FAIL, NOT_RUN, STALE | `gates/`, [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md#gate) |
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Công cụ | khởi tạo, tri thức (KOA), model từng vai và audit agent, orchestrator, trang trạng thái, sinh CI | `tools/` |
-| Self-test | 117 ca | `python3 tools/cpk/selftest.py` |
+| Chuẩn KOA dùng chung với KOA-M365-Agent | chuẩn tri thức và công cụ kiểm, workflow BPMN, chuẩn đầu ra và mẫu | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
+| Self-test | 128 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 
@@ -115,7 +121,7 @@ tiết: [docs/vi/cai-dat.md](docs/vi/cai-dat.md#nâng-cấp-kit).
 | Cài theo hệ điều hành, công cụ gate, mọi tùy chọn, dự án đã có Kit, nâng cấp | [docs/vi/cai-dat.md](docs/vi/cai-dat.md) |
 | Hai lớp, ai sửa gì, làm việc hằng ngày, trang trạng thái, token và chi phí | [docs/vi/van-hanh.md](docs/vi/van-hanh.md) |
 | Stack, gói, `roles.yaml`, thêm stack, gate, CI, SharePoint | [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md) |
-| Tri thức (KOA): mã, trạng thái, câu trích, duyệt, GT-KB | [docs/vi/koa.md](docs/vi/koa.md) |
+| Tri thức (KOA): mã, trạng thái, câu trích, duyệt, gói Markdown, workflow dự án (BPMN), chuẩn đầu ra, GT-KB | [docs/vi/koa.md](docs/vi/koa.md) |
 | Lớp bảo vệ, việc chờ người duyệt, xử lý sự cố, giới hạn | [docs/vi/an-toan.md](docs/vi/an-toan.md) |
 | Orchestrator chi tiết, thử bằng Claude giả (tiếng Anh) | [tools/orchestrator/README.md](tools/orchestrator/README.md) |
 
