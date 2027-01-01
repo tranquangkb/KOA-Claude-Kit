@@ -78,6 +78,74 @@ def event(root: pathlib.Path, task: str, kind: str, **fields) -> None:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+# ---------- a sub-agent's own steps, read from its transcript (when Claude Code gives one) ----------
+
+STEP_KEYS = ("file_path", "path", "notebook_path", "command", "pattern", "url", "query", "description")
+
+
+def _target(inp: dict) -> str:
+    for k in STEP_KEYS:
+        v = inp.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip().splitlines()[0][:160]
+    return ""
+
+
+def transcript_steps(path: pathlib.Path, limit: int = 400) -> tuple[list[dict], dict]:
+    """Tool calls in a transcript (JSONL): [{"tool", "target", "ok"}], plus token totals. Never raises."""
+    steps: list[dict] = []
+    by_id: dict[str, dict] = {}
+    usage = {"input_tokens": 0, "output_tokens": 0}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return steps, usage
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        msg = rec.get("message") if isinstance(rec, dict) else None
+        if not isinstance(msg, dict):
+            continue
+        u = msg.get("usage") or {}
+        if isinstance(u, dict):
+            for k in usage:
+                usage[k] += int(u.get(k) or 0)
+        content = msg.get("content")
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and len(steps) < limit:
+                step = {"tool": str(block.get("name", "?"))[:40], "target": redact(_target(block.get("input") or {})),
+                        "ok": True}
+                steps.append(step)
+                by_id[str(block.get("id"))] = step
+            elif block.get("type") == "tool_result" and str(block.get("tool_use_id")) in by_id:
+                step = by_id[str(block.get("tool_use_id"))]
+                step["ok"] = not block.get("is_error")
+                if block.get("is_error"):
+                    txt = block.get("content")
+                    txt = txt if isinstance(txt, str) else " ".join(
+                        c.get("text", "") for c in txt or [] if isinstance(c, dict))
+                    step["note"] = redact(txt.strip().splitlines()[0][:200]) if txt.strip() else ""
+    return steps, usage
+
+
+def find_transcript(hook: dict, agent_id: str) -> pathlib.Path | None:
+    """The sub-agent's transcript: the path the hook names, else agent-<id>.jsonl beside the session transcript."""
+    p = hook.get("agent_transcript_path")
+    if isinstance(p, str) and p and pathlib.Path(p).is_file():
+        return pathlib.Path(p)
+    main = hook.get("transcript_path")
+    if not (isinstance(main, str) and main and agent_id and re.fullmatch(r"[\w-]{1,80}", agent_id)):
+        return None
+    base = pathlib.Path(main).parent
+    for f in list(base.glob(f"*/subagents/agent-{agent_id}.jsonl")) + list(base.glob(f"agent-{agent_id}.jsonl")):
+        return f
+    return None
+
+
 def agent_run(root: pathlib.Path, task: str, agent: str, *, run_id: str, status: str, task_text: str = "",
               output: str = "", source: str = "", extra: dict | None = None) -> str:
     """Create or update one agent run file; returns its file name."""

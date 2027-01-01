@@ -15,6 +15,7 @@ works without a server.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import html
 import http.server
 import json
@@ -133,10 +134,69 @@ def task_detail(task: str) -> dict:
             "waiting": waiting}
 
 
+EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+ERROR_LINE = re.compile(r"\b(Traceback|Error|Exception|FAILED|FAIL)\b")
+GATE_LINE = re.compile(r"\b(GT-[A-Z0-9]+)\s+(PASS|FAIL|NOT_RUN)\b")
+FILE_LINE = re.compile(r"^\s*[-*]?\s*`?([\w./-]+\.[A-Za-z0-9]{1,8})`?\s*(?:\(|\+|$)")
+
+
+def steps_from_output(out: str) -> list[dict]:
+    """When no transcript was recorded: the commands ("$ ...") and changed files the agent's answer names."""
+    steps: list[dict] = []
+    lines = out.splitlines()
+    in_files = False
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t.startswith("$ "):
+            after = "\n".join(lines[i + 1:i + 8])
+            nxt = after.split("\n$ ")[0]
+            steps.append({"tool": "Bash", "target": t[2:][:160],
+                          "ok": not (ERROR_LINE.search(nxt) or re.search(r"\b[1-9]\d* failed", nxt))})
+            in_files = False
+        elif re.match(r"(?i)^(changed|edited|modified|new) files?\b", t):
+            in_files = True
+        elif in_files and (m := FILE_LINE.match(line)):
+            steps.append({"tool": "Edit", "target": m.group(1), "ok": True})
+        elif in_files and not t:
+            in_files = False
+    return steps
+
+
+def agent_summary(rec: dict) -> dict:
+    """What a reader needs first, read from the record without a model: result, numbers, failures."""
+    out = rec.get("output") or ""
+    steps = rec.get("steps") or steps_from_output(out)
+    result = next((re.sub(r"^[#*>\-\s]+", "", l).strip() for l in out.splitlines()
+                   if l.strip() and not l.strip().startswith("$") and not l.strip().endswith(":")
+                   and not FILE_LINE.match(l) and re.search(r"\w", l)), "")
+    files = sorted({s["target"] for s in steps if s.get("tool") in EDIT_TOOLS and s.get("target")})
+    commands = [s for s in steps if s.get("tool") == "Bash"]
+    passed = sum(int(n) for n in re.findall(r"\b(\d+) passed\b", out))
+    failed = sum(int(n) for n in re.findall(r"\b(\d+) failed\b", out))
+    gates = dict(GATE_LINE.findall(out))
+    bad_lines = [l for l in out.splitlines() if ERROR_LINE.search(l) and not re.search(r"\b0 failed\b", l)]
+    failed_steps = [s for s in steps if not s.get("ok", True)]
+    secs = None
+    if isinstance(rec.get("duration_ms"), (int, float)):
+        secs = int(rec["duration_ms"] / 1000)
+    else:
+        try:
+            secs = int((dt.datetime.fromisoformat(rec["ended"]) - dt.datetime.fromisoformat(rec["started"])).total_seconds())
+        except (KeyError, TypeError, ValueError):
+            secs = None
+    return {"result": redact(result[:300]), "files": files[:50], "file_count": len(files),
+            "command_count": len(commands), "tests_passed": passed, "tests_failed": failed, "gates": gates,
+            "error_count": max(len(failed_steps), len(bad_lines)), "errors": [redact(l.strip()[:200]) for l in bad_lines[:5]],
+            "seconds": secs, "tokens": rec.get("tokens"), "cost_usd": rec.get("cost_usd"),
+            "tool_calls": rec.get("tool_calls") or (len(rec["steps"]) if rec.get("steps") else None),
+            "steps_from": "transcript" if rec.get("steps") else "answer", "steps": steps}
+
+
 def agent_detail(task: str, name: str) -> dict:
     f = live.live_dir(ROOT, task) / "agents" / name
     rec = json.loads(f.read_text(encoding="utf-8"))
-    return {"file": name, "task_id": task, **{k: redact(v) if isinstance(v, str) else v for k, v in rec.items()}}
+    rec = {k: redact(v) if isinstance(v, str) else v for k, v in rec.items()}
+    return {"file": name, "task_id": task, **rec, "summary": agent_summary(rec)}
 
 
 def gate_log(task: str, name: str) -> dict:

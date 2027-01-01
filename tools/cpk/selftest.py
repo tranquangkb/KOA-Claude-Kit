@@ -109,6 +109,19 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
         cols = board.get("columns", {})
         t1 = json.loads(get("/api/task/T001")[1] or "{}")
         ag = json.loads(get("/api/agent/T001/toolu_x-tester.json")[1] or "{}")
+        summ = ag.get("summary", {})
+        tr = site / "transcript.jsonl"
+        tr.write_text("\n".join(json.dumps(x) for x in [
+            {"message": {"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": "Bash",
+                                                           "input": {"command": "pytest -q"}}]}},
+            {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "is_error": True,
+                                                      "content": "1 failed"}]}}]), encoding="utf-8")
+        sys.path.insert(0, str(site / "tools/status"))
+        import live  # noqa: PLC0415
+        steps, _ = live.transcript_steps(tr)
+        ok(summ.get("tests_passed") == 12 and summ.get("result", "").startswith("12 passed")
+           and steps == [{"tool": "Bash", "target": "pytest -q", "ok": False, "note": "1 failed"}],
+           "the agent page sums up a run (result, tests, steps) from the log and its transcript, without a model")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
            and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200,

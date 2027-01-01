@@ -97,7 +97,10 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
   đang chạy. Ô tìm kiếm lọc bảng, danh sách và log.
 - **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
   gate trên máy và các lần chạy GitHub Actions.
-- **Agent:** agent con hoặc lượt chạy của orchestrator được giao gì và trả lời gì, cập nhật trong lúc chạy.
+- **Agent:** phần tóm tắt ở trên cùng: kết quả (dòng đầu câu trả lời), số file đã sửa, số lệnh đã chạy, test và gate
+  đạt hay trượt, số lỗi, thời gian và token. Bên dưới là các bước agent đã làm (đọc, sửa, chạy), bước lỗi được tô đỏ;
+  các bước lấy từ transcript của agent con khi Claude Code cho biết đường dẫn, nếu không thì lấy từ lệnh và file có
+  trong câu trả lời. Câu trả lời và yêu cầu đầy đủ được gập ở cuối. Tất cả đọc từ log, không gọi model.
 - **CI:** log gate trong `evidence/<task>/`, và lượt chạy, job, log của GitHub Actions đọc bằng `gh api` (chỉ GET;
   cần `gh` đã đăng nhập).
 - **Bố cục:** menu trái hiện icon kèm tên, hoặc chỉ icon (nút menu để chuyển; trên điện thoại menu mở đè lên trang).

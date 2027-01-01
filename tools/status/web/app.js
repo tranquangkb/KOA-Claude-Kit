@@ -114,15 +114,55 @@ function ciRows(c) {
   return rows.length ? rows : [empty("No runs")];
 }
 
+const VERB = { Read: "Read", Edit: "Edited", MultiEdit: "Edited", NotebookEdit: "Edited", Write: "Wrote", Bash: "Ran",
+  Grep: "Searched", Glob: "Listed", WebFetch: "Opened", WebSearch: "Searched the web", Task: "Asked an agent",
+  Agent: "Asked an agent", TodoWrite: "Updated its to-do list" };
+const dur = (s) => s === null || s === undefined ? "-" : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s`
+  : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+
 async function agentView(id, file) {
   const a = await api(`agent/${id}/${file}`);
+  const s = a.summary || { steps: [], files: [], gates: {}, errors: [] };
   document.getElementById("title").textContent = `${id} · ${a.agent}`;
-  return [h("div", { class: "panel" }, h("dl", {},
-      h("dt", {}, "Status"), h("dd", {}, chip(a.status), a.status === "running" ? " (updates by itself)" : ""),
-      h("dt", {}, "Started"), h("dd", {}, when(a.started)), h("dt", {}, "Ended"), h("dd", {}, when(a.ended) || "-"),
-      h("dt", {}, "Run by"), h("dd", {}, a.source === "orchestrator" ? "orchestrator (claude -p)" : "Claude Code session"),
-      a.cost_usd ? [h("dt", {}, "Cost"), h("dd", {}, `${a.cost_usd} USD`)] : null)),
-    h("h2", {}, "Asked"), pre(a.task || ""), h("h2", {}, "Output"), pre(a.output || (a.status === "running" ? "Still running…" : "(no output)"))];
+  const running = a.status === "running";
+  const gateList = Object.entries(s.gates);
+  const gatesBad = gateList.filter(([, r]) => r === "FAIL").length;
+  const stat = (n, label, tone) => h("div", { class: "stat " + (tone || "") }, h("b", {}, n), h("span", {}, label));
+  const head = h("div", { class: "panel sum" },
+    h("div", { class: "sum-top" }, chip(a.status), h("b", {}, a.agent),
+      h("span", { class: "muted" }, a.source === "orchestrator" ? "run by the orchestrator" : "sub-agent in a Claude Code session")),
+    h("p", { class: "result" + (a.status === "failed" || s.errors.length ? " bad" : "") },
+      running ? "Still running. This page updates by itself." : (s.result || "No answer recorded.")),
+    h("p", { class: "asked" }, h("span", { class: "muted" }, "Asked: "), (a.task || "").split("\n").find((l) => l.trim()) || "-"),
+    h("div", { class: "stats" },
+      stat(s.file_count, s.file_count === 1 ? "file changed" : "files changed"),
+      stat(s.command_count, s.command_count === 1 ? "command run" : "commands run"),
+      stat(s.tests_failed ? `${s.tests_passed} / ${s.tests_failed}` : s.tests_passed, s.tests_failed ? "tests passed / failed" : "tests passed",
+        s.tests_failed ? "bad" : s.tests_passed ? "good" : ""),
+      stat(gateList.length ? `${gateList.length - gatesBad}/${gateList.length}` : "-", "gates passed", gatesBad ? "bad" : gateList.length ? "good" : ""),
+      stat(s.error_count, s.error_count === 1 ? "error" : "errors", s.error_count ? "bad" : "")),
+    h("dl", { class: "facts" },
+      h("dt", {}, "Started"), h("dd", {}, when(a.started) || "-"),
+      h("dt", {}, "Took"), h("dd", {}, running ? "running" : dur(s.seconds)),
+      h("dt", {}, "Tokens"), h("dd", {}, s.tokens ? Number(s.tokens).toLocaleString() : "-"),
+      h("dt", {}, "Cost"), h("dd", {}, s.cost_usd ? `${s.cost_usd} USD` : "-")));
+  const steps = s.steps.filter((x) => matches(x.tool, x.target, x.note || ""));
+  const timeline = h("div", { class: "panel" },
+    h("h2", {}, "What it did", h("span", { class: "muted small" },
+      s.steps_from === "transcript" ? ` · ${s.steps.length} steps` : " · from its answer")),
+    steps.length ? h("ol", { class: "steps" }, steps.map((x) => h("li", { class: x.ok === false ? "fail" : "" },
+      h("span", { class: "verb" }, VERB[x.tool] || x.tool), h("code", {}, x.target || ""),
+      x.ok === false ? h("span", { class: "why" }, x.note ? `failed: ${x.note}` : "failed") : null)))
+      : empty(running ? "Steps show when the agent finishes." : "No steps recorded."));
+  const extra = [];
+  if (s.errors.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Errors in the answer"),
+    h("ul", { class: "rows" }, s.errors.map((e) => h("li", { class: "bad" }, e)))));
+  if (s.files.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Files changed"),
+    h("ul", { class: "rows" }, s.files.map((f) => h("li", {}, h("code", {}, f))))));
+  const raw = (label, text, open) => h("details", { class: "raw", open: open ? "" : null }, h("summary", {}, label), pre(text));
+  return [head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
+    raw("Full answer", a.output || (running ? "Still running…" : "(no output)"), !!q()),
+    raw("Full request", a.task || "", false)];
 }
 
 function pre(text) {

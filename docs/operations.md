@@ -97,7 +97,11 @@ http://127.0.0.1:8765, read again every 5 seconds:
   the agents running now. The search box filters the board, lists and logs.
 - **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its
   gate runs on this machine and its GitHub Actions runs.
-- **Agent:** what a sub-agent or an orchestrator run was asked and what it answered, updated while it runs.
+- **Agent:** a summary first: its result (the first line of its answer), files changed, commands run, tests and
+  gates passed or failed, errors, time taken and tokens. Then what it did, step by step (read, edited, ran), with
+  failed steps marked; the steps come from the sub-agent's transcript when Claude Code names one, else from the
+  commands and files its answer lists. The full answer and request are folded at the bottom. All of it is read from
+  the log, with no model call.
 - **CI:** gate logs from `evidence/<task>/`, and GitHub Actions runs, jobs and logs read with `gh api` (GET only;
   needs `gh` signed in).
 - **Layout:** the left menu shows icons and names, or icons only (the menu button switches; on a phone it opens over
