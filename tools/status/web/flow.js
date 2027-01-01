@@ -1,0 +1,204 @@
+// BPMN-style workflow diagrams for the progress page, drawn as inline SVG from the log data (no library, no model).
+// Notation: thin circle = start, thick circle = end, rounded box = task, diamond = gateway (passed or not),
+// arrows = sequence flow. Each shape is coloured by its state: done, running, failed or not started yet.
+"use strict";
+const FLOW = (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const COL = 160, LANE = 88, HEAD = 112, TW = 136, TH = 54, GW = 22, R = 16;
+  const s = (tag, attrs, ...kids) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
+    for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return el;
+  };
+  const cut = (t, n) => { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+  const GATE_CMD = /(pytest|test|gate|ruff|lint|eslint|mypy|tsc|build|check)/i;
+
+  // ---------- models ----------
+
+  function task(t, ci) {
+    const r = t.row || {};
+    const lanes = ["Orchestrator", "Agents", "Gates and CI", "Reviewer", "Approver"];
+    const items = [];
+    for (const a of t.agents) {
+      const rev = /review/i.test(a.agent);
+      items.push({ at: a.started, lane: rev ? 3 : 1, kind: "task", label: a.agent, sub: a.what,
+        state: a.status === "running" ? "running" : /fail|error/.test(a.status) ? "failed" : "done",
+        link: `#/task/${t.id}/agent/${a.file}`, gate: rev ? "Review passed?" : null });
+    }
+    for (const g of t.gate_runs) {
+      const bad = g.results.some((x) => x.result === "FAIL");
+      const at = /^\d{8}-\d{6}$/.test(g.stamp) ? `${g.stamp.slice(0, 4)}-${g.stamp.slice(4, 6)}-${g.stamp.slice(6, 8)}T${g.stamp.slice(9, 11)}:${g.stamp.slice(11, 13)}:${g.stamp.slice(13, 15)}` : g.stamp;
+      items.push({ at, lane: 2, kind: "task", label: "Gates", sub: bad ? `failed: ${g.results.filter((x) => x.result === "FAIL").map((x) => x.gate.slice(3)).join(", ")}` : `${g.results.length} gates, none failed`,
+        state: bad ? "failed" : "done", link: g.log ? `#/task/${t.id}/gate/${g.log}` : null, gate: "Gates passed?" });
+    }
+    for (const c of (ci && ci.runs) || []) {
+      const st = c.status !== "completed" ? "running" : c.conclusion === "success" ? "done" : c.conclusion === "failure" ? "failed" : "todo";
+      items.push({ at: c.at, lane: 2, kind: "task", label: c.name && c.name !== "CI" ? `CI: ${c.name}` : "CI run", sub: c.sha,
+        state: st, link: `#/ci/run/${c.id}`, gate: st === "running" ? null : "CI passed?" });
+    }
+    const review = t.history.find((e) => e.kind === "review");
+    if (review && !items.some((i) => i.lane === 3)) {
+      items.push({ at: "9999", lane: 3, kind: "task", label: "Review", sub: review.text, gate: "Review passed?",
+        state: /^PASS/.test(review.text) ? "done" : /^FAIL/.test(review.text) ? "failed" : "done" });
+    }
+    const ms = (x) => { const v = Date.parse(x); return Number.isNaN(v) ? Infinity : v; };  // review files have no time: last
+    items.sort((a, b) => ms(a.at) - ms(b.at));
+
+    const status = r.status || "draft";
+    const started = items.length || !["draft", "approved"].includes(status);
+    const nodes = [{ lane: 0, kind: "start", label: "Start", state: started ? "done" : "todo" }];
+    const edges = [];
+    const add = (n, label) => { edges.push({ from: nodes.length - 1, to: nodes.length, label }); nodes.push(n); };
+    if (started) add({ lane: 0, kind: "task", label: "Set up", sub: "worktree and branch", state: "done" });
+    let pending = "";
+    for (const it of items) {
+      add({ ...it }, pending);
+      pending = "";
+      if (it.gate && it.state !== "running") {
+        add({ lane: it.lane, kind: "gateway", label: it.gate, state: it.state === "failed" ? "failed" : "done" });
+        pending = it.state === "failed" ? "no, repair" : "yes";
+      }
+    }
+    const has = (lane) => nodes.some((n) => n.lane === lane && n.kind === "task");
+    const end = (label, state) => add({ lane: 0, kind: "end", label, state, sub: r.reason || "" }, pending.startsWith("no") ? "no" : pending);
+    if (status === "blocked") end("Blocked", "failed");
+    else if (status === "review_fail") end("Review failed", "failed");
+    else if (status === "dropped") end("Dropped", "todo");
+    else {
+      // the rest of the usual path, not started yet (or the merge, when it happened)
+      if (!has(1)) { add({ lane: 1, kind: "task", label: "coder", sub: "writes the change", state: "todo" }, pending); pending = ""; }
+      if (!nodes.some((n) => n.label === "Gates passed?")) {
+        add({ lane: 2, kind: "task", label: "Gates", sub: "build, guard, measure", state: "todo" }, pending);
+        add({ lane: 2, kind: "gateway", label: "Gates passed?", state: "todo" }); pending = "yes";
+      }
+      if (!has(3)) {
+        add({ lane: 3, kind: "task", label: "Review", sub: "reviewer reads the change", state: "todo" }, pending);
+        add({ lane: 3, kind: "gateway", label: "Review passed?", state: "todo" }); pending = "yes";
+      }
+      const merged = status === "merged";
+      add({ lane: 4, kind: "task", label: merged ? "Merged" : "Approve and merge", sub: merged ? "into main" : "the approver",
+        state: merged ? "done" : status === "waiting_human" ? "running" : "todo" }, pending);
+      add({ lane: 0, kind: "end", label: "Done", state: merged ? "done" : "todo" });
+    }
+    return { lanes, nodes, edges };
+  }
+
+  function agent(a, VERB) {
+    const sm = a.summary || { steps: [] };
+    const lanes = ["Reads", "Changes", "Commands"];
+    const lane = (tool) => /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? 1 : /^(Bash)$/.test(tool) ? 2 : 0;
+    const nodes = [{ lane: 0, kind: "start", label: "Asked", state: "done", title: a.task || "" }];
+    const edges = [];
+    let pending = "";
+    const add = (n, label) => { edges.push({ from: nodes.length - 1, to: nodes.length, label }); nodes.push(n); };
+    // Reads and edits in a row that all went well are one shape ("Read 3 files"), so the diagram stays short.
+    const groups = [];
+    for (const st of sm.steps || []) {
+      const last = groups.at(-1);
+      if (last && lane(st.tool) < 2 && last.tool === st.tool && st.ok !== false && last.ok !== false) last.items.push(st.target);
+      else groups.push({ ...st, items: [st.target] });
+    }
+    for (const st of groups) {
+      const verb = (VERB && VERB[st.tool]) || st.tool;
+      const l = lane(st.tool);
+      const many = st.items.length > 1;
+      add({ lane: l, kind: "task", label: many ? `${verb} ${st.items.length} ${l === 1 || /Read/.test(st.tool) ? "files" : "times"}` : verb,
+        sub: many ? st.items.map((x) => String(x).split("/").pop()).join(", ") : st.target,
+        title: [...st.items, st.note].filter(Boolean).join("\n"), state: st.ok === false ? "failed" : "done" }, pending);
+      pending = "";
+      if (l === 2 && GATE_CMD.test(st.target || "")) {
+        add({ lane: 2, kind: "gateway", label: st.ok === false ? "Failed" : "Passed", state: st.ok === false ? "failed" : "done",
+          title: [st.target, st.note].filter(Boolean).join("\n") });
+        pending = st.ok === false ? "no, fix" : "yes";
+      }
+    }
+    const running = a.status === "running";
+    const failed = /fail|error/.test(a.status || "");
+    if (running) add({ lane: 0, kind: "task", label: "Working", sub: "updates by itself", state: "running" }, pending);
+    add({ lane: 0, kind: "end", label: running ? "Answer" : failed ? "Failed" : "Answered",
+      state: running ? "todo" : failed ? "failed" : "done", sub: sm.result,
+      title: running ? "" : String(a.output || sm.result || "").split("\n").slice(0, 14).join("\n") }, running ? "" : pending);
+    return { lanes, nodes, edges };
+  }
+
+  // ---------- drawing ----------
+
+  // Sideways position of each diagram (by page), kept while the page refreshes itself; cleared when a page is opened.
+  const pos = {};
+
+  function draw(model, caption, key) {
+    const { lanes, nodes, edges } = model;
+    const W = HEAD + nodes.length * COL + 20, H = lanes.length * LANE;
+    const cx = (i) => HEAD + i * COL + COL / 2, cy = (n) => n.lane * LANE + LANE / 2;
+    const half = (n) => n.kind === "task" ? TW / 2 : n.kind === "gateway" ? GW : R;
+    const svg = s("svg", { class: "bpmn", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": caption },
+      s("defs", {}, s("marker", { id: "arr", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
+        s("path", { d: "M0 0L10 5L0 10z", class: "arrow" }))));
+    lanes.forEach((name, i) => {
+      svg.append(s("rect", { x: 0, y: i * LANE, width: W, height: LANE, class: i % 2 ? "lane alt" : "lane" }),
+        s("text", { x: 12, y: i * LANE + LANE / 2 + 4, class: "lane-name" }, name));
+    });
+    svg.append(s("line", { x1: HEAD - 8, y1: 0, x2: HEAD - 8, y2: H, class: "lane-line" }));
+    for (const e of edges) {
+      const a = nodes[e.from], b = nodes[e.to];
+      const x1 = cx(e.from) + half(a), y1 = cy(a), x2 = cx(e.to) - half(b), y2 = cy(b);
+      const mx = x1 + (x2 - x1) / 2;
+      const d = y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}H${mx}V${y2}H${x2}`;
+      const bad = /^no/.test(e.label || "");
+      svg.append(s("path", { d, class: "flow" + (bad ? " no" : "") + (b.state === "todo" ? " todo" : ""), "marker-end": "url(#arr)" }));
+      // same lane: the label sits above the shapes; lane change: beside the vertical part of the arrow
+      if (e.label) svg.append(s("text", y1 === y2 ? { x: x1 + 4, y: y1 - 32, class: "flow-label" + (bad ? " no" : "") }
+        : { x: mx + 5, y: Math.min(y1, y2) + Math.abs(y2 - y1) / 2 + 4, class: "flow-label" + (bad ? " no" : "") }, e.label));
+    }
+    nodes.forEach((n, i) => {
+      const x = cx(i), y = cy(n);
+      const cls = `node ${n.kind} ${n.state}`;
+      let shape;
+      if (n.kind === "task") {
+        shape = s("g", { class: cls },
+          s("rect", { x: x - TW / 2, y: y - TH / 2, width: TW, height: TH, rx: 10 }),
+          s("text", { x: x - TW / 2 + 10, y: y - 5, class: "t1" }, cut(n.label, 16)),
+          s("text", { x: x - TW / 2 + 10, y: y + 13, class: "t2" }, cut(n.sub, 20)));
+      } else if (n.kind === "gateway") {
+        shape = s("g", { class: cls },
+          s("path", { d: `M${x} ${y - GW}L${x + GW} ${y}L${x} ${y + GW}L${x - GW} ${y}z` }),
+          s("text", { x, y: y + 5, class: "mark", "text-anchor": "middle" }, n.state === "failed" ? "✕" : n.state === "todo" ? "?" : "✓"),
+          s("text", { x, y: y + GW + 15, class: "t2", "text-anchor": "middle" }, cut(n.label, 20)));
+      } else {
+        shape = s("g", { class: cls },
+          s("circle", { cx: x, cy: y, r: R }),
+          s("text", { x, y: y + R + 15, class: "t2", "text-anchor": "middle" }, cut(n.label, 20)));
+      }
+      shape.prepend(s("title", {}, [n.label, n.title || n.sub, n.state === "todo" ? "not started" : n.state].filter(Boolean).join("\n")));
+      // a tap opens a short view over the page (FLOW.open, set by app.js); without it the link opens the full page
+      const el = s("a", { href: n.link || "#", class: "node-link", tabindex: 0 }, shape);
+      el.addEventListener("click", (ev) => {
+        if (FLOW.open) { ev.preventDefault(); FLOW.open(n); } else if (!n.link) ev.preventDefault();
+      });
+      svg.append(el);
+    });
+    const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
+    // open the diagram where the work is now: the running shape, else the last one that happened
+    let focus = nodes.findIndex((n) => n.state === "running");
+    if (focus < 0) focus = nodes.map((n) => n.state !== "todo").lastIndexOf(true);
+    const wrap = h("div", { class: "flowwrap" }, svg);
+    const target = () => Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2);
+    wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
+    wrap._place = () => {  // first open: the step running now; later: where the person left it (see settle)
+      if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
+      wrap.scrollLeft = key && key in pos ? pos[key] : target();
+      if (key) pos[key] = wrap.scrollLeft;
+    };
+    const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
+      onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
+    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
+      wrap,
+      h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
+  }
+
+  // called right after the diagram is in the page, before the browser paints
+  const settle = (root) => { for (const w of root.querySelectorAll(".flowwrap")) if (w._place) w._place(); };
+
+  return { task, agent, draw, settle, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
+})();

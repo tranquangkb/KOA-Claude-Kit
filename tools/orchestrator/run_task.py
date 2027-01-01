@@ -31,6 +31,11 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/status"))
+try:
+    import live  # live logs for the progress page (tools/status/serve.py); plain files, no model call
+except ImportError:  # an older Kit layer without tools/status/live.py
+    live = None
 STATE = ROOT / "tools/orchestrator/state.json"
 SCHEMA = ROOT / "tools/orchestrator/review_schema.json"
 CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
@@ -76,6 +81,17 @@ def update_state(task, **fields):
     st.setdefault("tasks", {}).setdefault(task, {}).update(fields)
     st["updated"] = now()
     STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n")
+    live_event(task, "state", **{k: v for k, v in fields.items() if k in ("status", "rounds", "review",
+                                                                         "security_review", "blocked_reason", "agent")})
+
+
+def live_event(task, kind, **fields):
+    """A step for the progress page; a failure here never stops the task."""
+    try:
+        if live:
+            live.event(ROOT, task, kind, **fields)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def approver() -> str:
@@ -438,8 +454,17 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
     # CPK_ROLE: used by the enforce_roles.py hook when Claude Code sends no agent_type.
     # CPK_HOOK_PROBE: the enforce_roles.py hook touches this file on every run, proving the hook really runs.
     env = {**os.environ, "CPK_ROLE": agent, **({"CPK_HOOK_PROBE": str(probe)} if probe else {})}
+    task = os.environ.get("CPK_TASK", "")
+    run_id = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
+    live_agent(task, agent, run_id, "running", prompt)
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env,
                        input=stdin if stdin is not None else "")  # never let claude -p wait on the terminal's stdin
+    try:
+        out = json.loads(r.stdout)
+        live_agent(task, agent, run_id, "done" if not out.get("is_error") else "failed", prompt,
+                   out.get("result") or "", {"cost_usd": out.get("total_cost_usd")})
+    except (json.JSONDecodeError, AttributeError):
+        live_agent(task, agent, run_id, "failed", prompt, (r.stdout + r.stderr)[-4000:])
     try:
         data = json.loads(r.stdout)
     except json.JSONDecodeError:
@@ -461,6 +486,19 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
         # Out of turns or budget: no retry; API errors: retry once.
         res.transient = not str(reason).startswith(("error_max_turns", "error_max_budget"))
     return res
+
+
+def live_agent(task, agent, run_id, status, prompt, output="", extra=None):
+    try:
+        if live and task:
+            live.agent_run(ROOT, task, agent, run_id=run_id, status=status, task_text=prompt, output=output,
+                           source="orchestrator", extra=extra)
+            if status != "running":
+                live_event(task, "agent_end", agent=agent, result=status)
+            else:
+                live_event(task, "agent_start", agent=agent)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def call_with_retry(*args, **kw) -> Result:
@@ -506,7 +544,9 @@ def run_gates(task, cwd, quick=False, require=""):
     """A gate under "Required gates" of the brief that records NOT_RUN (missing tool) counts as a failure."""
     req = ",".join(g.strip() for g in require.split(",") if g.strip())
     cmd = [bash_bin(), "gates/run_gates.sh", "--task", task] + (["--quick"] if quick else []) + (["--require", req] if req else [])
+    live_event(task, "gates_start", quick=quick)
     r = sh(cmd, cwd=cwd, check=False)
+    live_event(task, "gates_end", passed=r.returncode == 0, lines=(r.stdout or "")[-1500:])
     return r.returncode == 0, (r.stdout + r.stderr)[-3000:]
 
 
@@ -537,6 +577,7 @@ def parse_review(res: Result):
 # ---------- main flow ----------
 
 def main(task):
+    os.environ["CPK_TASK"] = task  # agents and hooks log this task's progress (tools/status/live.py)
     b = parse_brief(task)
     common = dict(task_id=b.task_id, title=b.title, brief_path=b.path.relative_to(ROOT).as_posix(),
                   goal=b.goal, allowed=b.allowed, forbidden=b.forbidden or "(not stated)", gates=b.gates,

@@ -26,6 +26,21 @@ version a project records when it installs or upgrades the Kit.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.
 - Docs: protect `main` so it takes changes only through pull requests that pass CI.
+- Live progress page, `python3 tools/status/serve.py` (http://127.0.0.1:8765): a task board in four columns (not
+  started, running, blocked, done), a BPMN-style workflow diagram of each task (lanes by role, gateways for
+  gate, CI and review results, repair loops, steps still to come) and of each agent run, drawn as SVG from the logs;
+  each task's step history, a summary of each sub-agent or orchestrator run (result,
+  files changed, commands, tests, gates, errors, time, tokens) with its steps and the full answer folded, gate runs with each command's tool, version, exit code, time, counts and findings, and GitHub Actions runs
+  with jobs, steps, times, annotations and artifacts, read with `gh api` (GET only). `run_gates.sh` logs each command's
+  exit code and time. A Gates page lists every gate in run order, then the orchestrator's, with when it runs, the CI
+  job that runs it, its commands per stack, the files it writes and its KOA gate, and the CI jobs of ci.yml with their
+  gates, steps and artifacts, all read from gates/run_gates.sh, gates.yaml and ci.yml; each gate run and CI run shows
+  every gate, with "not run" and the reason for the ones that did not run. A left menu that folds to
+  icons (on a phone it opens over the page), a Back button, a search box, light and dark themes (the system decides
+  until you pick one), refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
+  orchestrator record agent runs in `.cpk/live/` (ignored by git). No model is called, so it costs no tokens. Secrets
+  are hidden before anything is stored or shown; the server listens on 127.0.0.1 only and is read-only; `--lan`
+  needs an access key. The static page still works.
 
 ### Security
 - `.github/workflows/claude.yml` starts Claude only for the logins in the repository variable `CLAUDE_ALLOWED_USERS`,

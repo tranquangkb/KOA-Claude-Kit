@@ -91,6 +91,59 @@ progress, items waiting for the approver, each task with gates, repair rounds, r
 role, why a task is blocked, the latest 5 decisions. On a phone: download the `status` artifact of the CI job, or run
 `python3 -m http.server -d status 8000` and open the machine's address on the same network.
 
+**Live progress page.** `python3 tools/status/serve.py` serves the same data as a live board at
+http://127.0.0.1:8765, read again every 5 seconds:
+- **Board:** tasks in four columns (not started, running, blocked, done), with gate results, repair rounds, cost and
+  the agents running now. The search box filters the board, lists and logs.
+- **Workflow diagram (BPMN notation):** on a task, lanes for the orchestrator, agents, gates and CI, the reviewer
+  and the approver; each agent run, gate run and CI run is a task shape, each result a gateway (passed or not, with
+  the repair loop), and the steps still to come are dashed. On an agent, the same notation for its reads, edits and
+  commands. Shapes are coloured done, running, failed or not started. Tap one for a popup with what went in and
+  what came out (a sheet from the bottom on a phone); its expand button opens the full page. Close it with X, a tap
+  outside, Escape or Back. The page refreshes every 5 seconds but waits while you touch, drag or scroll, and keeps
+  where you were; Current step scrolls the diagram back to the step running now. Drawn as SVG in
+  the page from the logs, scrolls sideways on a phone and opens at the step running now. The diagram comes first on
+  a task, on an agent and on the Agents list (the task that is running now).
+- **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its
+  gate runs on this machine and its GitHub Actions runs.
+- **Gates:** every gate of the project in the order `gates/run_gates.sh` runs it, then the orchestrator's (GT-IN,
+  GT-SCOPE, GT-REVIEW, GT-HUMAN): what it checks, when it runs (every run, full run only, or when a task requires
+  it), which CI job runs it, its commands per stack and their tools, the files it writes and its KOA gate. Below, the
+  CI jobs of `.github/workflows/ci.yml` in order, with what each waits for, its condition, time limit, gates, steps
+  and artifact. All of it is read from those files, so it is what runs, not a description of it.
+- **Gate run and CI run:** every gate of the project shows on each run, and one that did not run shows as "not run"
+  with the reason (`--quick`, a missing tool, not in this CI job). A CI run shows every job that ci.yml declares,
+  in its order, with the gates it ran read from its log; a job that did not run says why (no stack changed, still
+  waiting for another job).
+- **Agent:** a summary first: its result (the first line of its answer), files changed, commands run, tests and
+  gates passed or failed, errors, time taken and tokens. Then what it did, step by step (read, edited, ran), with
+  failed steps marked; the steps come from the sub-agent's transcript when Claude Code names one, else from the
+  commands and files its answer lists. The full answer and request are folded at the bottom. All of it is read from
+  the log, with no model call.
+- **Gates:** per command its gate, tool and version, exit code, time, passed and failed counts and findings
+  (file:line, rule, severity, message), read from `evidence/<task>/<stamp>.log`; `run_gates.sh` writes the exit code
+  and time after each command. The full log loads a page at a time.
+- **CI:** GitHub Actions runs with workflow, trigger, branch, commit, attempt and time; each job with its steps,
+  times and annotations; the artifacts; job logs a page at a time. Read with `gh api` (GET only; needs `gh`
+  signed in).
+- **Refresh:** the server marks each answer (ETag), so a refresh that finds nothing new changes nothing on the page.
+- **Layout:** the left menu shows icons and names, or icons only (the menu button switches; on a phone it opens over
+  the page). The sun or moon button switches between the light and the dark theme; until you pick one the page
+  follows the system. Both choices are kept in this browser.
+- The left menu (board, approvals, agents, CI, decisions) folds to icons; Back returns to the previous page.
+
+Where the output comes from: the orchestrator records each `claude -p` run, and the hook
+`.claude/hooks/log_agent.py` records each sub-agent (Task tool) of a Claude Code session, in `.cpk/live/<task>/`. A
+session on branch `task/T004` logs under T004, other sessions under `adhoc`.
+
+**No token cost.** The page, the hook and the logs read and write files only; nothing calls a model.
+
+**Safety.** Secrets are hidden (`tools/status/redact.py`: keys, tokens, passwords, private keys, URLs with a password)
+before anything is stored or shown; this catches common formats, not every secret. Logs stay on this machine:
+`.cpk/live/` is ignored by git, never committed and never in a CI artifact. The server listens on 127.0.0.1 only,
+refuses other Host names and has no write actions. `--lan` opens it to your network with an access key it prints;
+turn it on only on a network you trust, and stop it when done. `build_status.py` still builds the static page.
+
 ### 6. Decide
 
 The approver answers the rows in `OPEN.md`; the decision goes to `DECISIONS.md` (Claude records only what was decided).

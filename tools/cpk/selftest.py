@@ -8,6 +8,7 @@ No network; the gate tools need not be installed. Exits 1 when a case fails.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,127 @@ def hook(root, tool, role, **inp):
     if role:
         data["agent_type"] = role
     return sh([sys.executable, ".claude/hooks/enforce_roles.py"], root, json.dumps(data)).returncode
+
+
+def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
+    """The live progress page: secrets hidden, the sub-agent hook, a read-only server on 127.0.0.1."""
+    import socket  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+    sys.path.insert(0, str(KIT / "tools/status"))
+    from redact import redact  # noqa: PLC0415
+    leaked = redact("password = hunter2xyz ghp_" + "a" * 36 + " AKIA" + "B" * 16 + " https://u:pw123@h/x")
+    ok("hunter2xyz" not in leaked and "ghp_" not in leaked and "AKIA" not in leaked and "pw123" not in leaked,
+       "the progress page hides passwords, tokens and keys before it stores or shows them")
+    s = json.loads((mono / ".claude/settings.json").read_text())
+    ok(all("log_agent.py" in json.dumps(s["hooks"].get(ev, [])) for ev in ("PreToolUse", "PostToolUse"))
+       and (mono / "tools/status/serve.py").exists(), "init wires the sub-agent log hook and copies the progress page")
+    site = tmp / "progress"
+    shutil.copytree(KIT, site, ignore=shutil.ignore_patterns(".git", "__pycache__", ".cpk"))
+    hookf = site / ".claude/hooks/log_agent.py"
+    env = {"CPK_TASK": "T001"}
+    call = {"tool_name": "Task", "tool_use_id": "toolu_x", "cwd": str(site),
+            "tool_input": {"subagent_type": "tester", "description": "Run tests", "prompt": "run"}}
+    r1 = sh([sys.executable, str(hookf)], site, inp=json.dumps({**call, "hook_event_name": "PreToolUse"}), env=env)
+    r2 = sh([sys.executable, str(hookf)], site, env=env, inp=json.dumps({**call, "hook_event_name": "PostToolUse",
+            "tool_response": {"content": [{"type": "text", "text": "12 passed, token=ghp_" + "b" * 36}]}}))
+    r3 = sh([sys.executable, str(hookf)], site, inp="not json")
+    rec = json.loads((site / ".cpk/live/T001/agents/toolu_x-tester.json").read_text())
+    ok(r1.returncode == r2.returncode == r3.returncode == 0 and rec["status"] == "done" and "12 passed" in rec["output"]
+       and "ghp_" not in rec["output"] and (site / ".cpk/live/.gitignore").exists(),
+       "the hook records a sub-agent's output, hides secrets, keeps the log out of git and never blocks")
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    srv = subprocess.Popen([sys.executable, "tools/status/serve.py", "--port", str(port)], cwd=site,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        def get(path, host=None, method="GET"):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method,
+                                         headers={"Host": host} if host else {})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310  (local test server)
+                    return res.status, res.read().decode()
+            except urllib.error.HTTPError as e:
+                return e.code, ""
+        for _ in range(50):
+            try:
+                if get("/api/board")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        code, body = get("/api/board")
+        board = json.loads(body) if code == 200 else {}
+        cols = board.get("columns", {})
+        t1 = json.loads(get("/api/task/T001")[1] or "{}")
+        ag = json.loads(get("/api/agent/T001/toolu_x-tester.json")[1] or "{}")
+        summ = ag.get("summary", {})
+        tr = site / "transcript.jsonl"
+        tr.write_text("\n".join(json.dumps(x) for x in [
+            {"message": {"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": "Bash",
+                                                           "input": {"command": "pytest -q"}}]}},
+            {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "is_error": True,
+                                                      "content": "1 failed"}]}}]), encoding="utf-8")
+        sys.path.insert(0, str(site / "tools/status"))
+        import live  # noqa: PLC0415
+        steps, _ = live.transcript_steps(tr)
+        ok(summ.get("tests_passed") == 12 and summ.get("result", "").startswith("12 passed")
+           and steps == [{"tool": "Bash", "target": "pytest -q", "ok": False, "note": "1 failed"}],
+           "the agent page sums up a run (result, tests, steps) from the log and its transcript, without a model")
+        ev = site / "evidence/T001"
+        ev.mkdir(parents=True, exist_ok=True)
+        (ev / "20270101-120000.log").write_text(
+            "== GT-BUILD: for_stack python && need_py pytest && python -m pytest -q\npytest 8.3.4\n"
+            "src/a.py:14: E-ROUND ERROR float used for money\n2 failed, 39 passed\n-- exit 1 in 5s\n", encoding="utf-8")
+        with open(ev / "summary.md", "a", encoding="utf-8") as sm:
+            sm.write("## 20270101-120000 sha=abc\nGT-BUILD FAIL\n")
+        gd = json.loads(get("/api/gate/T001/20270101-120000.log")[1] or "{}")
+        c0 = (gd.get("checks") or [{}])[0]
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/board")
+        with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310  (local test server)
+            tag = res.headers.get("ETag", "")
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/board",  # noqa: S310
+                                                          headers={"If-None-Match": tag}), timeout=5)
+            same = 200
+        except urllib.error.HTTPError as e:
+            same = e.code
+        ok(c0.get("tool") == "pytest" and c0.get("version") == "8.3.4" and c0.get("exit") == 1 and c0.get("seconds") == 5
+           and c0.get("counts") == {"failed": 2, "passed": 39}
+           and c0.get("findings") == [{"file": "src/a.py", "line": 14, "rule": "E-ROUND", "severity": "ERROR",
+                                       "message": "float used for money"}] and tag and same == 304,
+           "the gate page reads tool, version, exit code, time, counts and findings from the log; an unchanged answer is 304")
+        cat = json.loads(get("/api/gates")[1] or "{}")
+        rg = (site / "gates/run_gates.sh").read_text(encoding="utf-8")
+        ciy = (site / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        gate = {g["name"]: g for g in cat.get("gates", [])}
+        jobs = {j["id"]: j for j in cat.get("ci", {}).get("jobs", [])}
+        only = [o.split(",") for o in re.findall(r"--only\s+([\w,-]+)", ciy)]
+        ok([g["name"] for g in cat.get("gates", []) if g["by"] == "run_gates.sh"] == re.findall(r"^if selected (GT-[A-Z0-9-]+)", rg, re.M)
+           and [g["name"] for g in cat["gates"] if g["by"] == "orchestrator"] == ["GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN"]
+           and all(c["stack"] and c["command"] and c["programs"] for c in gate["GT-BUILD"]["commands"])
+           and gate["GT-SEC"]["mode"] == "full" and "evidence/{task}/sbom.cdx.json" in gate["GT-SEC"]["outputs"]
+           and [j["gates"] for j in jobs.values() if j["gates"]] == only and jobs["common"]["artifact"] == "evidence-common"
+           and jobs["summary"]["needs"] == ["changes", "common", "stack"] and gate["GT-BUILD"]["ci"] == ["stack"],
+           "the Gates page lists every gate in run order with its commands per stack, when it runs, what it writes, and each CI job with its gates")
+        (ev / "summary.md").write_text("GT-SCOPE PASS\n## 20270102-000000 sha=a\nGT-BUILD PASS\nGT-SCOPE FAIL (x.py)\n"
+                                       "## 20270102-010000 sha=b\nGT-BUILD PASS\n", encoding="utf-8")
+        runs = json.loads(get("/api/task/T001")[1] or "{}").get("gate_runs", [])
+        ok([[r["gate"] + " " + r["result"] for r in x["results"]] for x in runs[-2:]]
+           == [["GT-SCOPE PASS", "GT-BUILD PASS"], ["GT-SCOPE FAIL", "GT-BUILD PASS"]],
+           "a GT-SCOPE line the orchestrator writes between gate runs belongs to the run after it")
+        ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
+                                                                        for t in c["tasks"])
+           and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200
+           and get("/flow.js")[0] == 200,
+           "the progress page serves the task board, a task's history and a sub-agent's output")
+        ok(get("/api/board", host="evil.example")[0] == 403 and get("/api/board", method="POST")[0] == 405
+           and get("/api/agent/T001/..%2F..%2Fsecrets.json")[0] == 404 and get("/api/task/../../etc")[0] == 404,
+           "the progress page is read-only, refuses other Host names and paths outside its folders")
+    finally:
+        srv.terminate()
+        srv.wait(timeout=10)
 
 
 def fake_claude(tmp: pathlib.Path, answers: dict) -> pathlib.Path:
@@ -143,6 +265,7 @@ def main() -> int:
                     ".claude/agents/reviewer.md", ".github/workflows/ci.yml", ".pre-commit-config.yaml", ".cpk/kit.json"):
             ok((mono / rel).exists(), f"{rel} exists")
         ok(sh(["bash", "-n", "gates/run_gates.sh"], mono).returncode == 0, "gates/run_gates.sh is valid bash")
+        progress_page(tmp, mono)
         s = json.loads((mono / ".claude/settings.json").read_text())
         ok("enforce_roles.py" in json.dumps(s["hooks"]), "settings wire the enforce_roles hook")
         ok(any(d.startswith("Read(./node_modules") for d in s["permissions"]["deny"]), "reading node_modules is denied")

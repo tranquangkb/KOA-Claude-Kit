@@ -36,6 +36,7 @@ PROJECT = _project_name()
 # Display order and label of each state.
 STATUS = {
     "blocked": ("Blocked", "bad"), "review_fail": ("Review failed", "bad"),
+    "waiting_human": ("Waiting for the approver", "warn"),
     "review": ("In review", "warn"), "doing": ("In progress", "warn"),
     "approved": ("Ready to run", "idle"), "draft": ("Draft", "idle"),
     "merged": ("Merged", "good"), "dropped": ("Dropped", "idle"),
@@ -271,7 +272,7 @@ footer {{ margin-top:24px; font-size:12px }}
 <h2>Task</h2><section class="tasks">{"".join(cards)}</section>
 <h2>Recent decisions</h2><ul>{decisions or '<li class="muted">None yet.</li>'}</ul>
 <p class="muted">Gates: green passed, red failed, grey not run, yellow stale (evidence bound to another commit than the current code). Not run or stale never counts as passed.</p>
-<footer class="muted">Built {e(data["built"])} from files in the repo. A static page that sends no data anywhere.</footer>
+<footer class="muted">Built {e(data["built"])} from files in the repo. A static page that sends no data anywhere. Live board with agent and CI output: <code>python3 tools/status/serve.py</code>.</footer>
 </body></html>
 """
 

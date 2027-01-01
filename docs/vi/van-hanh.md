@@ -91,6 +91,55 @@ tiến độ, việc chờ người duyệt, từng task với gate, vòng sửa
 chặn, 5 quyết định gần nhất. Trên điện thoại: tải artifact `status` của job CI, hoặc
 `python3 -m http.server -d status 8000` rồi mở bằng địa chỉ của máy trong cùng mạng.
 
+**Trang tiến độ trực tiếp.** `python3 tools/status/serve.py` hiện cùng dữ liệu thành bảng trực tiếp ở
+http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
+- **Bảng:** task chia bốn cột (chưa chạy, đang chạy, bị chặn, xong), kèm kết quả gate, vòng sửa, chi phí và agent
+  đang chạy. Ô tìm kiếm lọc bảng, danh sách và log.
+- **Sơ đồ workflow (ký hiệu BPMN):** ở task có các làn orchestrator, agent, gate và CI, reviewer, người duyệt; mỗi
+  lượt agent, lượt gate, lượt CI là một ô task, mỗi kết quả là một cổng (đạt hay không, kèm vòng sửa), các bước chưa
+  tới vẽ nét đứt. Ở agent, cùng ký hiệu cho các bước đọc, sửa, chạy lệnh. Màu theo trạng thái xong, đang chạy, lỗi,
+  chưa chạy. Bấm vào một ô để mở popup xem đầu vào và
+  đầu ra (trên điện thoại là khung trượt từ dưới lên); nút phóng to ở góc mở trang chi tiết đầy đủ. Đóng bằng nút X,
+  bấm ra ngoài, phím Esc hoặc nút quay lại. Trang tự cập nhật 5 giây một lần nhưng chờ khi bạn đang chạm, kéo
+  hoặc cuộn, và giữ nguyên chỗ bạn đang xem; nút Current step đưa sơ đồ về bước đang chạy. Vẽ bằng SVG ngay trong trang từ log, trên điện thoại thì vuốt ngang, sơ đồ mở sẵn ở bước
+  đang chạy. Sơ đồ nằm trên cùng ở màn task, màn agent và màn Agents (task đang chạy).
+- **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
+  gate trên máy và các lần chạy GitHub Actions.
+- **Gates:** mọi gate của dự án theo đúng thứ tự `gates/run_gates.sh` chạy, rồi các gate của orchestrator (GT-IN,
+  GT-SCOPE, GT-REVIEW, GT-HUMAN): gate kiểm gì, chạy khi nào (mọi lần, chỉ lần chạy đủ, hay khi task yêu cầu), job CI
+  nào chạy nó, lệnh theo từng stack và công cụ, file nó ghi ra và gate KOA tương ứng. Bên dưới là các job CI trong
+  `.github/workflows/ci.yml` theo thứ tự, kèm job phải chờ, điều kiện, giới hạn thời gian, gate, các bước và
+  artifact. Tất cả đọc từ chính các file đó, nên đúng là thứ đang chạy.
+- **Lượt gate và lượt CI:** mỗi lượt hiện đủ mọi gate của dự án; gate không chạy ghi "not run" kèm lý do (`--quick`,
+  thiếu công cụ, job CI này không chạy gate đó). Lượt CI hiện mọi job mà ci.yml khai báo, theo thứ tự, gate của mỗi
+  job đọc từ log của job; job không chạy thì ghi lý do (không stack nào đổi, còn chờ job khác).
+- **Agent:** phần tóm tắt ở trên cùng: kết quả (dòng đầu câu trả lời), số file đã sửa, số lệnh đã chạy, test và gate
+  đạt hay trượt, số lỗi, thời gian và token. Bên dưới là các bước agent đã làm (đọc, sửa, chạy), bước lỗi được tô đỏ;
+  các bước lấy từ transcript của agent con khi Claude Code cho biết đường dẫn, nếu không thì lấy từ lệnh và file có
+  trong câu trả lời. Câu trả lời và yêu cầu đầy đủ được gập ở cuối. Tất cả đọc từ log, không gọi model.
+- **Gate:** mỗi lệnh có gate, công cụ và phiên bản, mã thoát, thời gian, số đạt và trượt, danh sách lỗi (file:dòng,
+  rule, mức độ, nội dung), đọc từ `evidence/<task>/<stamp>.log`; `run_gates.sh` ghi mã thoát và thời gian sau mỗi lệnh.
+  Log đầy đủ tải dần từng trang.
+- **CI:** lượt chạy GitHub Actions kèm workflow, trigger, nhánh, commit, lần chạy lại và thời gian; từng job với các
+  bước, thời gian và chú thích; artifact; log job tải dần từng trang. Đọc bằng `gh api` (chỉ GET; cần `gh` đã đăng nhập).
+- **Tự cập nhật:** server đánh dấu mỗi câu trả lời (ETag), nên lần cập nhật không có gì mới thì trang giữ nguyên.
+- **Bố cục:** menu trái hiện icon kèm tên, hoặc chỉ icon (nút menu để chuyển; trên điện thoại menu mở đè lên trang).
+  Nút mặt trời hoặc mặt trăng đổi giữa theme sáng và tối; khi bạn chưa chọn, trang theo hệ thống. Cả hai lựa chọn được
+  nhớ trong trình duyệt này.
+- Menu trái (bảng, việc chờ duyệt, agent, CI, quyết định) thu gọn được thành icon; nút Quay lại về trang trước.
+
+Output lấy từ đâu: orchestrator ghi mỗi lượt `claude -p`, hook `.claude/hooks/log_agent.py` ghi mỗi agent con (công cụ
+Task) của một phiên Claude Code, vào `.cpk/live/<task>/`. Phiên trên nhánh `task/T004` ghi vào T004, phiên khác vào
+`adhoc`.
+
+**Không tốn token.** Trang, hook và log chỉ đọc ghi file; không gọi model nào.
+
+**An toàn.** Bí mật được che (`tools/status/redact.py`: key, token, mật khẩu, private key, URL có mật khẩu) trước khi
+lưu hay hiện; cách này bắt các dạng phổ biến, không phải mọi bí mật. Log chỉ nằm trên máy: `.cpk/live/` bị git bỏ qua,
+không bao giờ commit và không vào artifact của CI. Server chỉ nghe ở 127.0.0.1, từ chối Host lạ và không có thao tác
+ghi. `--lan` mở cho mạng của bạn kèm khoá truy cập nó in ra; chỉ bật trong mạng tin cậy và tắt khi xong.
+`build_status.py` vẫn dựng trang tĩnh như cũ.
+
 ### 6. Quyết định
 
 Người duyệt trả lời các dòng trong `OPEN.md`; quyết định chốt ghi vào `DECISIONS.md` (Claude chỉ ghi điều đã được quyết).
