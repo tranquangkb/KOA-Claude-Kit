@@ -42,6 +42,10 @@ version a project records when it installs or upgrades the Kit.
   `ci.yml`. A fifth template, `parallel` (coder and tester at the same time). The Workflow page shows what the
   orchestrator will run and an estimate of sessions, tokens and cost from `state/effort.csv`. A drawing guide with
   right and wrong examples: `docs/delivery-workflow.md` and `docs/vi/workflow-giao-viec.md`.
+- GT-KB also runs `delivery_flow.py verify`: the current delivery workflow and the version each open task keeps are
+  checked against the gates and CI as they are now, so a change that renames or removes a gate or CI job a workflow
+  uses fails, naming each step it breaks. The orchestrator's stop for a task whose kept version no longer passes says
+  why and how to restart it.
 - Core rules 9 and 10: documents follow the output standard; a project workflow is followed step by step.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.

@@ -748,10 +748,12 @@ def task_workflow(task: str) -> dict | None:
         shutil.copyfile(current, kept)
     sys.path.insert(0, str(ROOT / "tools/delivery"))
     import delivery_flow  # noqa: PLC0415
-    problems, _ = delivery_flow.check(kept, ROOT)
+    problems, _ = delivery_flow.check(kept, ROOT)  # checked on every run: a gate or CI job may have gone since
     if problems:
-        stop(task, f"The delivery workflow breaks {len(problems)} rule(s): {problems[0]['text'][:100]}",
-             "Fix .claude/delivery/WORKFLOW.bpmn (a person imports it) and remove evidence/<task>/workflow.bpmn")
+        stop(task, f"The workflow version this task keeps ({delivery_flow.version(kept)}) no longer passes "
+                   f"{len(problems)} rule(s), e.g. a gate or CI job it uses was renamed or removed: {problems[0]['text'][:160]}",
+             "Restore the gate or CI job, or restart the task on a fixed workflow: the approver imports it "
+             f"(delivery_flow.py import), then remove evidence/{task}/workflow.bpmn")
     return delivery_flow.plan(kept, ROOT)
 
 

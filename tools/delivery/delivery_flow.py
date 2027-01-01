@@ -96,9 +96,15 @@ ORCH_GATES = ("GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN")  # the orchestrator'
 
 
 def run_gate_names(root: pathlib.Path) -> list[str]:
-    """The gates gates/run_gates.sh has a command for."""
+    """The gates gates/run_gates.sh has a command for: an `if selected GT-X` line, and in its KNOWN list when it has
+    one (a required gate missing from KNOWN is recorded NOT_RUN and fails)."""
     f = root / "gates/run_gates.sh"
-    return re.findall(r"^if selected (GT-[A-Z0-9-]+)", f.read_text(encoding="utf-8"), re.M) if f.is_file() else []
+    if not f.is_file():
+        return []
+    text = f.read_text(encoding="utf-8")
+    names = re.findall(r"^if selected (GT-[A-Z0-9-]+)", text, re.M)
+    known = re.search(r'^KNOWN=",?([^"]*)"', text, re.M)
+    return [n for n in names if not known or n in known.group(1).split(",")]
 
 
 def ci_jobs(root: pathlib.Path) -> list[str] | None:
@@ -761,6 +767,35 @@ def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
     return 0
 
 
+OPEN_DONE = ("done", "merged")
+
+
+def verify(root: pathlib.Path = pathlib.Path(".")) -> list[dict]:
+    """Check the current workflow and the version each open task keeps (evidence/<task>/workflow.bpmn) against the
+    gates and CI as they are now. Run in GT-KB, so a change to gates/gates.yaml, gates/run_gates.sh or
+    .github/workflows/ci.yml that renames or removes a gate or CI job a workflow uses fails the pull request."""
+    try:
+        tasks = json.loads((root / "tools/orchestrator/state.json").read_text(encoding="utf-8")).get("tasks", {})
+    except (OSError, ValueError):
+        tasks = {}
+    files = []
+    cur = root / ".claude/delivery/WORKFLOW.bpmn"
+    if cur.is_file():
+        files.append((cur, "the current workflow"))
+    for f in sorted((root / "evidence").glob("*/workflow.bpmn")):
+        status = str(tasks.get(f.parent.name, {}).get("status", ""))
+        if status not in OPEN_DONE:
+            files.append((f, f"the version task {f.parent.name} keeps ({status or 'no state'})"))
+    out = []
+    for f, what in files:
+        probs, m = check(f, root)
+        names = {k: v.get("name", "") for k, v in ((m or {}).get("nodes") or {}).items()}
+        for p in probs:
+            out.append({**p, "file": f.relative_to(root).as_posix() if f.is_relative_to(root) else str(f), "what": what,
+                        "step": names.get(p["element"], "")})
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -782,6 +817,7 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("init")
     n.add_argument("--template", default="standard", choices=list(TEMPLATES))
     n.add_argument("--by", required=True)
+    sub.add_parser("verify")
     bt = sub.add_parser("build-templates")
     bt.add_argument("--out", default="templates/workflows")
     a = ap.parse_args(argv)
@@ -801,6 +837,18 @@ def main(argv: list[str] | None = None) -> int:
                 steps = sum(1 for x in m["nodes"].values() if x["tag"] in koa_bpmn.ACTIVITIES and not x["parent"])
                 print(f"PASS {f}: version {version(f)}, {steps} steps")
         return 1 if probs else 0
+    if a.cmd == "verify":
+        probs = verify(pathlib.Path("."))
+        for pr in probs:
+            step = f" step '{pr['step']}'" if pr["step"] else ""
+            print(f"FAIL {pr['file']} ({pr['what']}){step}: {pr['text']}")
+        if probs:
+            print(f"{len({p['file'] for p in probs})} delivery workflow(s) no longer match the gates or CI. Restore the gate "
+                  "or CI job, or have the approver import a fixed workflow (delivery_flow.py import); an open task keeps "
+                  "its version, so finish it first or restart it on the new version.")
+            return 1
+        print("PASS the delivery workflow and the versions open tasks keep match the gates and CI (or there is none)")
+        return 0
     if a.cmd == "templates":
         for k, v in TEMPLATES.items():
             print(f"{k:10} {v}")

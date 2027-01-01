@@ -117,9 +117,32 @@ Hình vẽ chỉ dùng được gate và job CI đã có:
 
 Màn Gates của trang tiến độ liệt kê mọi gate và job CI dự án đang có, kèm lệnh.
 
+## Khi gate hoặc CI thay đổi
+
+- **Ai được sửa:** `gates/` và `.github/workflows/` là đường dẫn được bảo vệ. Hook chặn Claude sửa, và CI (GT-GUARD)
+  đánh trượt pull request sửa chúng cho tới khi người duyệt gắn nhãn `protected-change-approved`.
+- **Đổi tên hoặc xoá một gate hay job CI:** GT-KB chạy `delivery_flow.py verify` ở mỗi lần chạy gate và trong CI. Lệnh
+  này kiểm workflow hiện tại và bản mà mỗi task đang mở giữ (`evidence/<task>/workflow.bpmn`, task chưa `done` hay
+  `merged` trong `tools/orchestrator/state.json`) với gate và CI hiện có, và trượt kèm từng bước bị hỏng:
+
+  ```
+  FAIL .claude/delivery/WORKFLOW.bpmn (the current workflow) step 'gate:GT-SEC Scan for security problems': K04 …
+  FAIL evidence/T014/workflow.bpmn (the version task T014 keeps (doing)) step 'step:changes Find changed stacks': K05 …
+  ```
+
+  Sửa bằng cách khôi phục gate hoặc job, hoặc import một workflow không dùng nó nữa. Task đang mở vẫn giữ bản của nó;
+  nếu task chạy lại trước khi sửa, orchestrator dừng task và ghi đúng lỗi đó vào `OPEN.md`, và gate bắt buộc mà
+  `run_gates.sh` không còn lệnh sẽ trượt với NOT_RUN.
+- **Gate mới chưa vẽ trong hình:** vẫn chạy. `run_gates.sh` chạy mọi gate nó có, ở mỗi lần chạy task và trong các job
+  CI có tên gate trong danh sách `--only`. Với task, chỉ gate trong brief và gate có trong hình mới chặn task; gate khác
+  trượt thì được ghi FAIL nhưng không dừng task. Trong CI, gate nào job chạy đều chặn pull request. Vẽ gate vào hình để
+  mọi task đều bắt buộc qua gate đó.
+- **Job CI mới:** chạy trên GitHub dù có vẽ hay không; vẽ nó thành một `step:` trong sub-process CI để hiện trên sơ đồ
+  của task.
+
 ## Khi có lỗi
 
 - File có lỗi: `check` liệt kê lỗi, `import` từ chối, không gì thay đổi.
 - Task đang chạy giữ phiên bản của nó. Nếu bản đó không còn qua luật (ví dụ một gate nó dùng đã bị bỏ), orchestrator
-  dừng task, ghi lỗi đầu tiên vào `OPEN.md`.
+  dừng task, ghi lỗi đầu tiên vào `OPEN.md`; GT-KB đã đánh trượt pull request bỏ gate đó từ trước.
 - Một nhánh song song bị lỗi, sửa ngoài phạm vi hoặc xung đột lúc gộp thì task dừng và nhánh đó được giữ lại.

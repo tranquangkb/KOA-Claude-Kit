@@ -55,7 +55,7 @@ sửa, tắt sandbox.
 | GT-CLEAN | độ phức tạp, code chết, lặp code, chiều phụ thuộc | stack |
 | GT-COVERAGE | độ phủ test (mặc định 80%, biến `COV_MIN`) | stack |
 | GT-COMMIT | thông điệp commit (Conventional Commits hoặc `T###:`) | chung |
-| GT-KB | tri thức đã duyệt còn khớp nguồn; mục không nguồn và yêu cầu bắt buộc chưa có task được ghi chú | chung ([koa.md](koa.md)) |
+| GT-KB | tri thức đã duyệt còn khớp nguồn; mục không nguồn và yêu cầu bắt buộc chưa có task được ghi chú; workflow giao việc và bản các task đang mở giữ vẫn khớp gate và CI ([workflow-giao-viec.md](workflow-giao-viec.md#khi-gate-hoặc-ci-thay-đổi)) | chung ([koa.md](koa.md)) |
 | GT-MEASURE | lệnh đo của dự án | dự án |
 | GT-CONTEXT | phần luôn nạp (CLAUDE.md, luật) dưới trần token | gói token |
 | GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | theo gói | gói |

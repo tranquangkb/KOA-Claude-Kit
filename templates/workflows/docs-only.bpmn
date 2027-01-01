@@ -46,8 +46,16 @@
       <bpmn:dataObjectReference id="Activity_gate_2_out_1" name="evidence/{task}/{stamp}.log" dataObjectRef="Activity_gate_2_out_1_obj" />
       <bpmn:dataObject id="Activity_gate_2_out_1_obj" />
       <bpmn:sequenceFlow id="Activity_gate_2_step_1_in" sourceRef="Activity_gate_2_start" targetRef="Activity_gate_2_step_1" />
+      <bpmn:task id="Activity_gate_2_step_2" name="step:delivery_flow Run delivery_flow">
+        <bpmn:dataOutputAssociation id="Activity_gate_2_out_2_assoc">
+          <bpmn:targetRef>Activity_gate_2_out_2</bpmn:targetRef>
+        </bpmn:dataOutputAssociation>
+      </bpmn:task>
+      <bpmn:dataObjectReference id="Activity_gate_2_out_2" name="evidence/{task}/{stamp}.log" dataObjectRef="Activity_gate_2_out_2_obj" />
+      <bpmn:dataObject id="Activity_gate_2_out_2_obj" />
+      <bpmn:sequenceFlow id="Activity_gate_2_step_2_in" sourceRef="Activity_gate_2_step_1" targetRef="Activity_gate_2_step_2" />
       <bpmn:endEvent id="Activity_gate_2_end" name="Done" />
-      <bpmn:sequenceFlow id="Activity_gate_2_out" sourceRef="Activity_gate_2_step_1" targetRef="Activity_gate_2_end" />
+      <bpmn:sequenceFlow id="Activity_gate_2_out" sourceRef="Activity_gate_2_step_2" targetRef="Activity_gate_2_end" />
     </bpmn:subProcess>
     <bpmn:exclusiveGateway id="Gateway_2" name="Gate passed?">
       <bpmn:incoming>Flow_3</bpmn:incoming>
@@ -238,12 +246,26 @@
         <di:waypoint x="240" y="160" />
         <di:waypoint x="240" y="200" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="Activity_gate_2_end_di" bpmnElement="Activity_gate_2_end">
-        <dc:Bounds x="350" y="102" width="36" height="36" />
+      <bpmndi:BPMNShape id="Activity_gate_2_step_2_di" bpmnElement="Activity_gate_2_step_2">
+        <dc:Bounds x="350" y="80" width="120" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Activity_gate_2_out_di" bpmnElement="Activity_gate_2_out">
+      <bpmndi:BPMNShape id="Activity_gate_2_out_2_di" bpmnElement="Activity_gate_2_out_2">
+        <dc:Bounds x="392" y="200" width="36" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Activity_gate_2_step_2_in_di" bpmnElement="Activity_gate_2_step_2_in">
         <di:waypoint x="300" y="120" />
         <di:waypoint x="350" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Activity_gate_2_out_2_assoc_di" bpmnElement="Activity_gate_2_out_2_assoc">
+        <di:waypoint x="410" y="160" />
+        <di:waypoint x="410" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="Activity_gate_2_end_di" bpmnElement="Activity_gate_2_end">
+        <dc:Bounds x="520" y="102" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Activity_gate_2_out_di" bpmnElement="Activity_gate_2_out">
+        <di:waypoint x="470" y="120" />
+        <di:waypoint x="520" y="120" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

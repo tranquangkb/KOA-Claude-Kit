@@ -55,7 +55,7 @@ folder a role may edit, turn off the sandbox.
 | GT-CLEAN | complexity, dead code, duplication, dependency direction | stack |
 | GT-COVERAGE | test coverage (default 80%, variable `COV_MIN`) | stack |
 | GT-COMMIT | commit messages (Conventional Commits or `T###:`) | shared |
-| GT-KB | approved knowledge still matches its sources; unsourced and uncovered must-requirements are noted | shared ([koa.md](koa.md)) |
+| GT-KB | approved knowledge still matches its sources; unsourced and uncovered must-requirements are noted; the delivery workflow and the versions open tasks keep still match the gates and CI ([delivery-workflow.md](delivery-workflow.md#when-gates-or-ci-change)) | shared ([koa.md](koa.md)) |
 | GT-MEASURE | the project's measure command | project |
 | GT-CONTEXT | what is always loaded (CLAUDE.md, rules) stays under the token cap | token pack |
 | GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | per pack | packs |

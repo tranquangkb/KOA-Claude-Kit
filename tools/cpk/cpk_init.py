@@ -822,8 +822,10 @@ def gate_specs(roles: dict) -> list[dict]:
         "tests with coverage, threshold COV_MIN (roles.yaml project.coverage_min)", quick=False)
     add("GT-COMMIT", [("common", '"${PYTHON:-python3}" tools/cpk/check_commit_msg.py --range "${BASE_REF:-main}..HEAD"')],
         "commit and PR titles follow Conventional Commits")
-    add("GT-KB", [("common", '"${PYTHON:-python3}" tools/koa/koa.py check')],
-        "knowledge (KOA): approved items still match their sources; must-requirements tracked")
+    add("GT-KB", [("common", '"${PYTHON:-python3}" tools/koa/koa.py check'),
+                  ("common", '"${PYTHON:-python3}" tools/delivery/delivery_flow.py verify')],
+        "knowledge (KOA): approved items still match their sources; must-requirements tracked; the delivery workflow and "
+        "the versions open tasks keep still match the gates and CI")
     if roles["project"].get("measure") and is_code:
         add("GT-MEASURE", [("common", roles["project"]["measure"])], "measured against the baseline", quick=False, ci=False)
     for pid in roles.get("packs", []):

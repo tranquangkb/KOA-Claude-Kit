@@ -120,9 +120,34 @@ A drawing can only use gates and CI jobs that already exist:
 
 The Gates page of the progress page lists every gate and CI job the project has, with its commands.
 
+## When gates or CI change
+
+- **Who:** `gates/` and `.github/workflows/` are protected paths. The hook blocks Claude from changing them, and CI
+  (GT-GUARD) fails a pull request that changes them until the approver adds the `protected-change-approved` label.
+- **A gate or CI job is renamed or removed:** GT-KB runs `delivery_flow.py verify` on every run and in CI. It checks
+  the current workflow and the version each open task keeps (`evidence/<task>/workflow.bpmn`, tasks not `done` or
+  `merged` in `tools/orchestrator/state.json`) against the gates and CI as they are now, and fails with each step that
+  breaks:
+
+  ```
+  FAIL .claude/delivery/WORKFLOW.bpmn (the current workflow) step 'gate:GT-SEC Scan for security problems': K04 …
+  FAIL evidence/T014/workflow.bpmn (the version task T014 keeps (doing)) step 'step:changes Find changed stacks': K05 …
+  ```
+
+  Fix it by restoring the gate or job, or by importing a workflow without it. An open task keeps its version; if it
+  runs again before that, the orchestrator stops it with the same problem in `OPEN.md`, and a required gate that
+  `run_gates.sh` no longer has fails as NOT_RUN.
+- **A new gate that the drawing does not show:** it still runs. `run_gates.sh` runs every gate it has, on each task
+  run and in the CI jobs whose `--only` list names it. For a task, only the brief's gates and the drawn gates block it;
+  the others are recorded as FAIL without stopping it. In CI every gate the job runs blocks the pull request. Draw the
+  gate to make it required for every task.
+- **A new CI job:** it runs on GitHub whether or not it is drawn; draw it as a `step:` of the CI sub-process to show
+  it on the task's diagram.
+
 ## When something goes wrong
 
 - A file with a problem: `check` lists the problems, `import` refuses it, nothing changes.
 - A running task keeps its version. If that version no longer passes the rules (for example a gate it uses was
-  removed), the orchestrator stops the task with the first problem and writes it to `OPEN.md`.
+  removed), the orchestrator stops the task with the first problem and writes it to `OPEN.md`; GT-KB already fails
+  the pull request that removed the gate.
 - A parallel branch that fails, leaves its scope or conflicts at the join stops the task; its branch is kept.

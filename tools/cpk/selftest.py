@@ -113,6 +113,24 @@ def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     probs = df.check(KIT / "templates/workflows/standard.bpmn", gy)[0]
     ok(any(p["code"] == "K04" and "GT-SEC" in p["text"] and "run_gates.sh" in p["text"] for p in probs),
        "a gate that gates.yaml has but run_gates.sh does not run is refused (K04): a new gate is defined in both first")
+    vr = tmp / "verify"
+    for rel in ("gates", ".github"):
+        shutil.copytree(KIT / rel, vr / rel)
+    write(vr, ".claude/roles.yaml", (KIT / ".claude/roles.yaml").read_text(encoding="utf-8"))
+    for rel in (".claude/delivery/WORKFLOW.bpmn", "evidence/T1/workflow.bpmn", "evidence/T2/workflow.bpmn"):
+        write(vr, rel, text)
+    write(vr, "tools/orchestrator/state.json", json.dumps({"tasks": {"T1": {"status": "doing"}, "T2": {"status": "done"}}}))
+    before = df.verify(vr)
+    rg = vr / "gates/run_gates.sh"
+    rg.write_text(re.sub(r"^if selected GT-SEC\b.*$", "# removed", rg.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+    ciy = vr / ".github/workflows/ci.yml"
+    ciy.write_text(ciy.read_text(encoding="utf-8").replace("\n  changes:\n", "\n  detect:\n", 1), encoding="utf-8")
+    after = df.verify(vr)
+    ok(before == [] and {p["file"] for p in after} == {".claude/delivery/WORKFLOW.bpmn", "evidence/T1/workflow.bpmn"}
+       and any(p["code"] == "K04" and "GT-SEC" in p["step"] for p in after)
+       and any(p["code"] == "K05" and p["step"].startswith("step:changes") for p in after),
+       "removing a gate from run_gates.sh or renaming a CI job fails GT-KB, naming each workflow step it breaks in the "
+       "current workflow and in the version an open task keeps (a finished task is left alone)")
     f = tmp / "wf-ci.bpmn"
     f.write_text(text.replace('name="step:changes Find changed stacks"', 'name="step:deploy Deploy the release"', 1), encoding="utf-8")
     probs = df.check(f, KIT)[0]

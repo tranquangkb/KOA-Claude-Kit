@@ -27,9 +27,10 @@ GT-COMMIT:
   when: "every run"
   ci: yes
 GT-KB:
-  what: "knowledge (KOA): approved items still match their sources; must-requirements tracked"
+  what: "knowledge (KOA): approved items still match their sources; must-requirements tracked; the delivery workflow and the versions open tasks keep still match the gates and CI"
   run:
     - "[common] \"${PYTHON:-python3}\" tools/koa/koa.py check"
+    - "[common] \"${PYTHON:-python3}\" tools/delivery/delivery_flow.py verify"
   when: "every run"
   ci: yes
 GT-MEASURE:
