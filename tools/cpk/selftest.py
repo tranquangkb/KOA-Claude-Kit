@@ -207,7 +207,7 @@ def main() -> int:
             f.write("\nA protected change.\n")
         sh(["git", "add", "-A"], mdl)
         sh(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "protected"], mdl)
-        env = {**os.environ, "BASE_REF": "HEAD~1"}
+        env = {**os.environ, "BASE_REF": "HEAD~1", "GUARD_APPROVED": ""}  # CI on a labeled PR sets it
         g1 = sh(["bash", "gates/run_gates.sh", "--task", "g1", "--only", "GT-GUARD"], mdl, env=env)
         g2 = sh(["bash", "gates/run_gates.sh", "--task", "g2", "--only", "GT-GUARD"], mdl, env={**env, "GUARD_APPROVED": "true"})
         ci = (mdl / ".github/workflows/ci.yml").read_text()
