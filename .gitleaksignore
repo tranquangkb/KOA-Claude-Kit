@@ -1,0 +1,5 @@
+# False positives: SHA-256 file hashes in koa-shared.json, keyed by paths that contain "API" (KOA_KN_API.md,
+# _machine/API-001.json), read by the generic-api-key rule as a key and its secret. The hashes now start with
+# "sha256:", which the rule does not match; these lines cover the first commit of that file.
+3b3509f2bb5fab0b7063ba797941664e4cfd7e28:koa-shared.json:generic-api-key:107
+3b3509f2bb5fab0b7063ba797941664e4cfd7e28:koa-shared.json:generic-api-key:123
