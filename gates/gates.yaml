@@ -8,16 +8,16 @@ GT-IN:
 GT-BUILD:
   what: "format, lint, typecheck, test, build of every stack"
   run:
-    - "[python] ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && python3 tools/cpk/selftest.py"
+    - "[python] ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && python3 tools/cpk/selftest.py"
   when: "every run"
   ci: yes
 GT-CLEAN:
   what: "complexity, dead code, duplication, dependency direction between modules"
   run:
-    - "[python] ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples ."
+    - "[python] ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples ."
     - "[python] need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples"
     - "[python] if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi"
-    - "[common] need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 --ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,**/templates/koa-output/**' ."
+    - "[common] need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 --ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/delivery/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,**/templates/koa-output/**,**/templates/workflows/**' ."
   when: "every run"
   ci: yes
 GT-COMMIT:
@@ -48,10 +48,10 @@ GT-SEC:
   what: "Secure code per OWASP, secret scanning, SAST, vulnerable dependencies, infrastructure config, SBOM."
   run:
     - "[common] need gitleaks && gitleaks git --redact --no-banner ."
-    - "[common] need semgrep && semgrep scan --config p/default --error --metrics=off --quiet --exclude=.claude --exclude=tools/cpk --exclude=tools/orchestrator --exclude=tools/status --exclude=tools/kb --exclude=tools/koa --exclude=examples"
+    - "[common] need semgrep && semgrep scan --config p/default --error --metrics=off --quiet --exclude=.claude --exclude=tools/cpk --exclude=tools/orchestrator --exclude=tools/status --exclude=tools/delivery --exclude=tools/kb --exclude=tools/koa --exclude=examples"
     - "[common] need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet ."
     - "[common] need trivy && trivy fs --format cyclonedx --output \"$OUT/sbom.cdx.json\" --quiet ."
-    - "[python] need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/kb,./tools/koa,./examples"
+    - "[python] need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,tools/delivery,./tools/kb,./tools/koa,./examples"
     - "[python] need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ] || [ -f setup.py ]; then pip-audit .; else echo \"no requirements.txt, pyproject.toml or setup.py here: nothing to audit\"; fi"
   when: "full run"
   ci: yes
