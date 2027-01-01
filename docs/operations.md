@@ -108,7 +108,7 @@ default standard, docs-only for document projects), built from its own roles and
 
 Open `claude` in the repo. Rules, hooks and protected paths still apply. Use a role as a subagent ("use the
 backend-python agent") or `claude --agent backend-python`. The Stop hook runs the quick gates and keeps the session
-from stopping while they fail. By hand: `bash gates/run_gates.sh --quick --task T004`.
+from stopping while they fail (in a task of the orchestrator: only the gates the task requires). By hand: `bash gates/run_gates.sh --quick --task T004`.
 
 ### 5. See the results
 

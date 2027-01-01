@@ -1,6 +1,7 @@
 /status/
 /.claude/worktrees/
 /state/attempts.txt
+/evidence/adhoc/
 __pycache__/
 *.cpk-new
 /.cpk-runs/

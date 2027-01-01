@@ -4,8 +4,11 @@
 Runs gates/run_gates.sh. On failure prints JSON {"decision": "block", "reason": ...}
 so the agent reads the log and keeps fixing. stop_hook_active = true means the agent was already blocked
 once and is fixing; at most 3 repair rounds, counted in state/attempts.txt.
+Files in evidence/ are no change: the gates write their logs there. In a task of the orchestrator (CPK_REQUIRE) only the
+gates the task requires run here; the orchestrator runs them all afterwards.
 """
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -18,14 +21,15 @@ data = json.load(sys.stdin)
 if not data.get("stop_hook_active"):
     counter.write_text("0")
 
-# Run the gates only when there are uncommitted or unmeasured changes.
-changed = subprocess.run(["git", "status", "--porcelain"], cwd=root,
+# Run the gates only when there are uncommitted changes.
+changed = subprocess.run(["git", "status", "--porcelain", "--", ".", ":(exclude)evidence"], cwd=root,
                          capture_output=True, text=True).stdout.strip()
 if not changed:
     sys.exit(0)
 
-r = subprocess.run(["bash", "gates/run_gates.sh", "--quick"], cwd=root,
-                   capture_output=True, text=True)
+required = "".join(os.environ.get("CPK_REQUIRE", "").split())
+r = subprocess.run(["bash", "gates/run_gates.sh", "--quick"] + (["--only", f"{required},GT-GUARD"] if required else []),
+                   cwd=root, capture_output=True, text=True)
 if r.returncode == 0:
     counter.write_text("0")
     sys.exit(0)

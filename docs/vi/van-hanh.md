@@ -106,7 +106,7 @@ standard, dự án tài liệu thì docs-only), dựng từ chính vai và gate 
 ### 4. Làm trong phiên có người
 
 Mở `claude` trong repo. Luật, hook, vùng cấm vẫn áp dụng. Gọi đúng vai bằng subagent ("dùng agent backend-python")
-hoặc `claude --agent backend-python`. Hook Stop chạy gate nhanh và không cho dừng khi gate trượt. Chạy tay:
+hoặc `claude --agent backend-python`. Hook Stop chạy gate nhanh và không cho dừng khi gate trượt (trong task của orchestrator: chỉ các gate task đòi). Chạy tay:
 `bash gates/run_gates.sh --quick --task T004`.
 
 ### 5. Xem kết quả

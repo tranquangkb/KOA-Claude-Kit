@@ -1,7 +1,7 @@
 # evidence/
 
 One folder per task, `evidence/T###/`, written by `gates/run_gates.sh`:
-- `<time>.log`: full log of each gate run
+- `<time>.log`: log of each gate run, secrets hidden, long output shortened
 - `summary.md`: PASS/FAIL per gate per run
 - `measure.json`: GT-MEASURE's measurement
 - `review.json`: the reviewer agent's verdict

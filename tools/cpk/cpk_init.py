@@ -60,7 +60,8 @@ COPY = {
         "tools/cpk/start.py", "tools/cpk/plan_schema.json", "tools/cpk/plan_prompt.md",
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
-        "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/selftest.py",
+        "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/log_filter.py",
+        "tools/cpk/worktree_paths.py", "tools/cpk/selftest.py",
         "tools/koa/koa.py", "tools/koa/knowledge_schema.json", "tools/koa/extract_prompt.md",
         "tools/koa/koa_pack.py", "tools/koa/check_knowledge.py", "tools/koa/koa_bpmn.py", "tools/koa/workflow.py",
         "tools/koa/standard/", "templates/koa-output/",
@@ -215,7 +216,7 @@ Updated: {TODAY}
 One file per piece of work, `T###-short-name.md`, written with the skill /write-task-brief from
 `.claude/skills/write-task-brief/template.md`. Status: draft -> approved ({who}) -> doing -> done.
 """
-    files[".gitignore"] = ("/status/\n/.claude/worktrees/\n/state/attempts.txt\n__pycache__/\n*.cpk-new\n/.cpk-runs/\n"
+    files[".gitignore"] = ("/status/\n/.claude/worktrees/\n/state/attempts.txt\n/evidence/adhoc/\n__pycache__/\n*.cpk-new\n/.cpk-runs/\n"
                            "/cpk-proposal.json\n/.cpk/start/\n/.cpk/backup/\n/.cpk/live/\n")
     if is_code:
         files["tools/orchestrator/state.json"] = json.dumps(
@@ -899,10 +900,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 OUT="evidence/$TASK"; mkdir -p "$OUT"; export OUT STACKS
+# Use the checkout's own environment when it has one, and never test the packages of another checkout (worktree_paths.py).
+if [ -d .venv/bin ]; then PATH="$PWD/.venv/bin:$PATH"; elif [ -d .venv/Scripts ]; then PATH="$PWD/.venv/Scripts:$PATH"; fi
+export PATH
 # Find a Python that runs (on Windows "python3" is often a Microsoft Store shortcut that does not run).
 if [ -z "${{PYTHON:-}}" ]; then for p in python3 python; do
   if "$p" -c "import sys; sys.exit(sys.version_info < (3, 9))" >/dev/null 2>&1; then PYTHON="$p"; break; fi; done; fi
 export PYTHON="${{PYTHON:-python3}}" COV_MIN="${{COV_MIN:-{cov}}}" BASE_REF="${{BASE_REF:-main}}"
+if [ -f .git ]; then  # a linked worktree
+  for p in python "$PYTHON"; do if "$p" -c "" >/dev/null 2>&1; then
+    OWN=$("$p" tools/cpk/worktree_paths.py) || {{ echo "cannot tell which checkout the Python packages come from" >&2; exit 1; }}
+    if [ -n "$OWN" ]; then PYTHONPATH="$OWN${{PYTHONPATH:+$("$p" -c 'import os; print(os.pathsep)')$PYTHONPATH}}"; export PYTHONPATH; fi
+    break; fi; done
+fi
 STAMP=$(date +%Y%m%d-%H%M%S); FAIL=0; LOG="$OUT/$STAMP.log"
 need() {{ for t in "$@"; do command -v "$t" >/dev/null 2>&1 || {{ echo "NOT_RUN: $t is not installed"; exit 99; }}; done; }}
 need_py() {{ for m in "$@"; do "$PYTHON" -c "import $m" 2>/dev/null || {{ echo "NOT_RUN: Python package $m is not installed"; exit 99; }}; done; }}
@@ -917,11 +927,15 @@ run() {{
   name="$1"; shift; bad=0; missing=""; failed=""
   for c in "$@"; do
     echo "== $name: $c" >>"$LOG"
-    res=$(bash -c "$c" 2>&1); rc=$?; printf '%s\\n' "$res" >>"$LOG"
+    t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?
+    # The log is committed as evidence: secrets hidden, long output shortened. Without the filter nothing is written.
+    out=$(printf '%s\\n' "$res" | "$PYTHON" tools/cpk/log_filter.py) || out="(output withheld: tools/cpk/log_filter.py did not run)"
+    printf '%s\\n' "$out" >>"$LOG"
+    echo "-- exit $rc in $(( $(date +%s) - t0 ))s" >>"$LOG"  # read by the progress page (tools/status/serve.py)
     if [ $rc -eq 99 ]; then missing="$missing; $(printf '%s' "$res" | grep -o 'NOT_RUN: .*' | tail -1 | cut -c10-)"
     elif [ $rc -ne 0 ]; then bad=1; failed="$failed
 == $c
-$(printf '%s\\n' "$res" | tail -n 40)"; fi
+$(printf '%s\\n' "$out" | tail -n 40)"; fi
   done
   # In CI, show why a gate failed in the job log too (the full log is in the evidence artifact).
   if [ $bad -eq 1 ] && [ -n "${{CI:-}}" ]; then echo "::group::$name output"; printf '%s\\n' "$failed"; echo "::endgroup::"; fi
@@ -934,7 +948,7 @@ $(printf '%s\\n' "$res" | tail -n 40)"; fi
 SHA=$(git log -1 --format=%H -- . ':(exclude)evidence' 2>/dev/null || echo unknown)
 echo "## $STAMP sha=$SHA" >> "$OUT/summary.md"
 {chr(10).join(body)}
-if selected GT-GUARD; then run GT-GUARD "for_stack common && if [ \\"${{GUARD_APPROVED:-}}\\" = true ]; then echo 'protected paths may change: a person approved this PR with the protected-change-approved label'; else ! git diff --name-only \\"$BASE_REF\\"... 2>/dev/null | grep -qE '^({guard_re})(/|$)'; fi"; fi
+if selected GT-GUARD; then run GT-GUARD "for_stack common && if [ \\"${{GUARD_APPROVED:-}}\\" = true ]; then echo 'protected paths may change: a person approved this PR with the protected-change-approved label'; else base=\\$(git merge-base \\"\\$BASE_REF\\" HEAD) || {{ echo \\"cannot compare with BASE_REF '\\$BASE_REF' (no such branch, or no common commit): set BASE_REF to the base branch\\"; exit 1; }}; files=\\$(git -c core.quotepath=off diff --no-renames --name-only \\"\\$base\\" HEAD) || exit 1; ! printf '%s\\\\n' \\"\\$files\\" | grep -qE '^({guard_re})(/|$)'; fi"; fi
 # A gate the task requires that this file has no command for: NOT_RUN and fail (GT-IN, GT-SCOPE, GT-REVIEW, GT-HUMAN are the orchestrator's).
 KNOWN=",{known},GT-GUARD,GT-IN,GT-SCOPE,GT-REVIEW,GT-HUMAN,"
 for g in $(printf '%s' "$REQUIRE" | tr ',' ' '); do

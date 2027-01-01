@@ -77,6 +77,8 @@ commit khác commit hiện tại). Chỉ gate ghi trong "Required gates" của t
 NOT_RUN và STALE cũng tính là trượt, và gate mà `run_gates.sh` không có lệnh (ví dụ GT-MEASURE khi dự án chưa có lệnh
 đo) ghi NOT_RUN và trượt. Trước khi gộp, orchestrator đọc lại `summary.md` và đòi mỗi gate task đòi phải PASS cho đúng
 commit đang gộp. Log và `summary.md` ở `evidence/<task>/`.
+Bí mật trong log được che theo một danh sách mẫu (`tools/status/redact.py`), không phải bảo đảm tuyệt đối: đừng dùng
+mật khẩu thật trong test. GT-GUARD cần nhánh gốc: đặt `BASE_REF` khi nhánh đó không phải `main`.
 
 ## CI và pre-commit
 
