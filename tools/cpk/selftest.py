@@ -8,6 +8,7 @@ No network; the gate tools need not be installed. Exits 1 when a case fails.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -145,6 +146,25 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
            and c0.get("findings") == [{"file": "src/a.py", "line": 14, "rule": "E-ROUND", "severity": "ERROR",
                                        "message": "float used for money"}] and tag and same == 304,
            "the gate page reads tool, version, exit code, time, counts and findings from the log; an unchanged answer is 304")
+        cat = json.loads(get("/api/gates")[1] or "{}")
+        rg = (site / "gates/run_gates.sh").read_text(encoding="utf-8")
+        ciy = (site / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        gate = {g["name"]: g for g in cat.get("gates", [])}
+        jobs = {j["id"]: j for j in cat.get("ci", {}).get("jobs", [])}
+        only = [o.split(",") for o in re.findall(r"--only\s+([\w,-]+)", ciy)]
+        ok([g["name"] for g in cat.get("gates", []) if g["by"] == "run_gates.sh"] == re.findall(r"^if selected (GT-[A-Z0-9-]+)", rg, re.M)
+           and [g["name"] for g in cat["gates"] if g["by"] == "orchestrator"] == ["GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN"]
+           and all(c["stack"] and c["command"] and c["programs"] for c in gate["GT-BUILD"]["commands"])
+           and gate["GT-SEC"]["mode"] == "full" and "evidence/{task}/sbom.cdx.json" in gate["GT-SEC"]["outputs"]
+           and [j["gates"] for j in jobs.values() if j["gates"]] == only and jobs["common"]["artifact"] == "evidence-common"
+           and jobs["summary"]["needs"] == ["changes", "common", "stack"] and gate["GT-BUILD"]["ci"] == ["stack"],
+           "the Gates page lists every gate in run order with its commands per stack, when it runs, what it writes, and each CI job with its gates")
+        (ev / "summary.md").write_text("GT-SCOPE PASS\n## 20270102-000000 sha=a\nGT-BUILD PASS\nGT-SCOPE FAIL (x.py)\n"
+                                       "## 20270102-010000 sha=b\nGT-BUILD PASS\n", encoding="utf-8")
+        runs = json.loads(get("/api/task/T001")[1] or "{}").get("gate_runs", [])
+        ok([[r["gate"] + " " + r["result"] for r in x["results"]] for x in runs[-2:]]
+           == [["GT-SCOPE PASS", "GT-BUILD PASS"], ["GT-SCOPE FAIL", "GT-BUILD PASS"]],
+           "a GT-SCOPE line the orchestrator writes between gate runs belongs to the run after it")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
            and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200

@@ -16,7 +16,10 @@ version a project records when it installs or upgrades the Kit.
   each task's step history, a summary of each sub-agent or orchestrator run (result,
   files changed, commands, tests, gates, errors, time, tokens) with its steps and the full answer folded, gate runs with each command's tool, version, exit code, time, counts and findings, and GitHub Actions runs
   with jobs, steps, times, annotations and artifacts, read with `gh api` (GET only). `run_gates.sh` logs each command's
-  exit code and time. A left menu that folds to
+  exit code and time. A Gates page lists every gate in run order, then the orchestrator's, with when it runs, the CI
+  job that runs it, its commands per stack, the files it writes and its KOA gate, and the CI jobs of ci.yml with their
+  gates, steps and artifacts, all read from gates/run_gates.sh, gates.yaml and ci.yml; each gate run and CI run shows
+  every gate, with "not run" and the reason for the ones that did not run. A left menu that folds to
   icons (on a phone it opens over the page), a Back button, a search box, light and dark themes (the system decides
   until you pick one), refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
   orchestrator record agent runs in `.cpk/live/` (ignored by git). No model is called, so it costs no tokens. Secrets

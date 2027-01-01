@@ -106,6 +106,15 @@ http://127.0.0.1:8765, read again every 5 seconds:
   a task, on an agent and on the Agents list (the task that is running now).
 - **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its
   gate runs on this machine and its GitHub Actions runs.
+- **Gates:** every gate of the project in the order `gates/run_gates.sh` runs it, then the orchestrator's (GT-IN,
+  GT-SCOPE, GT-REVIEW, GT-HUMAN): what it checks, when it runs (every run, full run only, or when a task requires
+  it), which CI job runs it, its commands per stack and their tools, the files it writes and its KOA gate. Below, the
+  CI jobs of `.github/workflows/ci.yml` in order, with what each waits for, its condition, time limit, gates, steps
+  and artifact. All of it is read from those files, so it is what runs, not a description of it.
+- **Gate run and CI run:** every gate of the project shows on each run, and one that did not run shows as "not run"
+  with the reason (`--quick`, a missing tool, not in this CI job). A CI run shows every job that ci.yml declares,
+  in its order, with the gates it ran read from its log; a job that did not run says why (no stack changed, still
+  waiting for another job).
 - **Agent:** a summary first: its result (the first line of its answer), files changed, commands run, tests and
   gates passed or failed, errors, time taken and tokens. Then what it did, step by step (read, edited, ran), with
   failed steps marked; the steps come from the sub-agent's transcript when Claude Code names one, else from the

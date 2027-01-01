@@ -110,9 +110,17 @@ async function taskView(id) {
   const agents = t.agents.filter((a) => matches(a.agent, a.what, a.status)).reverse().map((a) => h("li", {},
     h("span", { class: "when" }, when(a.started)), chip(a.status), link(`#/task/${id}/agent/${a.file}`, a.agent),
     h("span", { class: "muted" }, a.what)));
+  const cat = await api("gates").catch(() => ({ gates: [], ci: { jobs: [] } }));
   const gates = t.gate_runs.slice().reverse().map((g) => h("li", {},
-    h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "log") : h("span", { class: "muted" }, "no log"),
-    h("span", {}, g.results.map((x) => h("span", { class: "g " + (TONE[x.result] || "idle"), title: x.note }, `${x.gate.slice(3)} ${x.result === "PASS" ? "" : x.result}`)))));
+    h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "open") : h("span", { class: "muted" }, "no log"),
+    allGates(cat, g.results.filter((x) => x.gate !== "GT-SCOPE"), {})));
+  const st = r.status || "";
+  const scope = t.gate_runs.flatMap((g) => g.results).filter((x) => x.gate === "GT-SCOPE").at(-1);
+  const orch = [["GT-IN", ["approved", "doing", "review", "waiting_human", "merged", "blocked", "review_fail"].includes(st) ? "PASS" : "", st === "draft" ? "the brief is a draft" : ""],
+    ["GT-SCOPE", scope ? scope.result : "", scope ? scope.note : "after the coder"],
+    ["GT-REVIEW", ["PASS", "FAIL", "STALE"].includes(r.review) ? r.review : "", r.review && r.review !== "NOT_RUN" ? `review ${r.review}` : "after the gates pass"],
+    ["GT-HUMAN", st === "merged" ? "PASS" : st === "waiting_human" ? "waiting" : "", st === "waiting_human" ? "waiting for the approver" : "before the merge, when required"]]
+    .filter(([g]) => cat.gates.some((x) => x.name === g));
   const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
   const flow = h("div", {}, FLOW.draw(FLOW.task(t, lastCI.get(id) || null), "Workflow", "task:" + id));
   api("ci/" + id).then((c) => {
@@ -124,7 +132,9 @@ async function taskView(id) {
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
     h("div", {},
       h("div", { class: "panel" }, h("h2", {}, "Agents"), h("ul", { class: "rows" }, agents.length ? agents : empty("No agent output recorded yet"))),
-      h("div", { class: "panel" }, h("h2", {}, "Gates on this machine"), h("ul", { class: "rows" }, gates.length ? gates : empty("No gate runs yet"))),
+      h("div", { class: "panel" }, h("h2", {}, "Gates on this machine"), h("p", {}, link("#/gates", "What each gate runs ›")),
+        h("ul", { class: "rows" }, gates.length ? gates : empty("No gate runs yet")),
+        h("h3", {}, "Orchestrator gates"), h("div", { class: "gate-all" }, orch.map(([g, res, note]) => gchip(g, res, note)))),
       h("div", { class: "panel" }, h("h2", {}, "GitHub Actions"), ci)))];
 }
 
@@ -217,7 +227,7 @@ function pre(text) {
 const SEV = { CRITICAL: "bad", HIGH: "bad", ERROR: "bad", MEDIUM: "warn", WARNING: "warn", WARN: "warn", LOW: "idle", INFO: "idle" };
 
 async function gateView(id, file) {
-  const g = await api(`gate/${id}/${file}`);
+  const [g, cat] = await Promise.all([api(`gate/${id}/${file}`), api("gates")]);
   document.getElementById("title").textContent = `${id} · gates ${g.stamp}`;
   const bad = g.results.filter((r) => r.result === "FAIL");
   const stat = (n, label, tone) => h("div", { class: "stat " + (tone || "") }, h("b", {}, n), h("span", {}, label));
@@ -226,7 +236,7 @@ async function gateView(id, file) {
     h("div", { class: "sum-top" }, chip(bad.length ? "failed" : "done"), h("b", {}, `Gate run ${g.stamp}`)),
     h("p", { class: "result" + (bad.length ? " bad" : "") },
       bad.length ? `${bad.map((r) => r.gate).join(", ")} failed` : `All ${g.results.length} gates passed or were skipped`),
-    h("div", { class: "chips" }, g.results.map((r) => chip(`${r.gate.slice(3)} ${r.result}`, TONE[r.result]))),
+    allGates(cat, g.results, {}),
     h("div", { class: "stats" }, stat(g.results.length, "gates"), stat(g.checks.length, "commands"),
       stat(bad.length, "failed", bad.length ? "bad" : "good"), stat(findings, "findings", findings ? "warn" : ""),
       stat(dur(g.checks.reduce((n, c) => n + (c.seconds || 0), 0)), "time")));
@@ -245,7 +255,13 @@ async function gateView(id, file) {
         h("thead", {}, h("tr", {}, h("th", {}, "Where"), h("th", {}, "Rule"), h("th", {}, "Severity"), h("th", {}, "Message"))),
         h("tbody", {}, c.findings.map((f) => h("tr", {}, h("td", {}, h("code", {}, `${f.file}:${f.line}`)), h("td", {}, f.rule || "-"),
           h("td", {}, f.severity ? chip(f.severity, SEV[f.severity]) : "-"), h("td", {}, f.message))))) : null));
-  return [head, checks.length ? checks : h("div", { class: "panel" }, empty("No command sections in this log.")),
+  // commands of the project's gates that this log does not have (gate not run, or an older gates file)
+  const ran = new Set(g.checks.map((c) => c.gate));
+  const notRun = cat.gates.filter((x) => x.by === "run_gates.sh" && !ran.has(x.name)).map((x) => h("details", { class: "panel check" },
+    h("summary", {}, chip("not run", "idle"), h("b", {}, x.name.slice(3)), h("span", {}, [...new Set(x.commands.flatMap((c) => c.programs))].join(", ")),
+      h("span", { class: "muted" }, (g.results.find((r) => r.gate === x.name) || {}).note || (x.mode === "full" ? "full run only" : "not in this run"))),
+    h("ul", { class: "rows" }, x.commands.map((c) => h("li", {}, h("span", { class: "kind" }, c.stack), h("code", {}, c.command))))));
+  return [head, checks.length ? checks : h("div", { class: "panel" }, empty("No command sections in this log.")), notRun,
     h("details", { class: "raw", open: q() ? "" : null }, h("summary", {}, g.cut ? "Full log (the end only)" : "Full log"), pre(g.text))];
 }
 
@@ -262,20 +278,36 @@ async function ciRunView(runId) {
       h("dt", {}, "Commit"), h("dd", {}, h("code", {}, r.sha || "-")), h("dt", {}, "Started"), h("dd", {}, when(r.at)),
       h("dt", {}, "Took"), h("dd", {}, r.seconds !== null && r.seconds !== undefined ? dur(r.seconds) : "-"),
       h("dt", {}, "Jobs"), h("dd", {}, `${r.jobs.length}, ${bad.length} failed`)));
-  const jobs = r.jobs.filter((j) => matches(j.name, j.conclusion, ...j.steps.map((x) => x.name))).map((j) => h("details",
+  const decl = (r.workflow_file && r.workflow_file.jobs) || [];
+  const arts = new Set(r.artifacts.map((a) => a.name));
+  const missing = decl.filter((d) => !r.jobs.some((j) => j.declared === d.id)).map((d) => h("div", { class: "panel check" },
+    h("div", { class: "sum-top" }, chip(r.status !== "completed" ? "waiting" : "not run", r.status !== "completed" ? "warn" : "idle"), h("b", {}, ciJobs(d)),
+      h("span", { class: "muted" }, r.status !== "completed" ? `waits for ${d.needs.join(", ") || "a runner"}`
+        : /stacks != '\[\]'/.test(d.if) ? "skipped: no stack changed" : d.if ? `skipped: ${d.if}` : "not in this run")),
+    d.gates.length ? allGates({ gates: d.gates.map((x) => ({ name: x, by: "run_gates.sh" })) }, [], {}) : null));
+  const jobs = r.jobs.slice().sort((a, b) => decl.findIndex((d) => d.id === a.declared) - decl.findIndex((d) => d.id === b.declared))
+    .filter((j) => matches(j.name, j.conclusion, ...j.steps.map((x) => x.name))).map((j) => h("details",
     { class: "panel check" + (j.conclusion === "failure" ? " failed" : ""), open: j.conclusion === "failure" || null },
     h("summary", {}, chip(j.conclusion || j.status), h("b", {}, j.name),
       h("span", { class: "muted" }, [j.seconds !== null ? dur(j.seconds) : null, j.runner].filter(Boolean).join(" · "))),
+    ((d) => d && j.conclusion === "skipped" ? h("p", { class: "muted" }, /stacks != '\[\]'/.test(d.if) ? "Skipped: no stack changed, so no stack gates ran." : `Skipped: ${d.if || "its condition was false"}.`)
+      : d ? h("div", {},
+      d.gates.length ? allGates({ gates: d.gates.map((x) => ({ name: x, by: "run_gates.sh" })) },
+        j.status !== "completed" ? d.gates.map((x) => ({ gate: x, result: "running", note: "the log comes when the job ends" })) : j.gates, {}) : null,
+      d.artifact && j.status === "completed" ? h("p", { class: "muted" }, "Artifact ", h("code", {}, j.name.match(/\((.+)\)/) ? d.artifact.replace(/<\w+>/, j.name.match(/\((.+)\)/)[1]) : d.artifact),
+        arts.has(j.name.match(/\((.+)\)/) ? d.artifact.replace(/<\w+>/, j.name.match(/\((.+)\)/)[1]) : d.artifact) ? " uploaded" : " not in this run") : null,
+      j.status === "completed" && d.gates.length && !j.gates.length ? h("p", { class: "muted" }, "No gate result in this job's log (cancelled or stopped before the gates).") : null)
+      : null)(decl.find((d) => d.id === j.declared)),
     h("ol", { class: "steps" }, j.steps.map((x) => h("li", { class: x.conclusion === "failure" ? "fail" : x.conclusion === "skipped" ? "skip" : "" },
       h("span", { class: "verb" }, x.conclusion || "-"), h("span", {}, x.name),
       h("span", { class: "muted small" }, x.seconds !== null && x.seconds !== undefined ? dur(x.seconds) : "")))),
     j.annotations.length ? [h("h3", {}, "Annotations"), h("ul", { class: "rows" }, j.annotations.map((a) => h("li", {},
       chip(a.level, a.level === "failure" ? "bad" : a.level === "warning" ? "warn" : "idle"),
       a.file ? h("code", {}, `${a.file}${a.line ? ":" + a.line : ""}`) : null, h("span", {}, a.title ? `${a.title}: ${a.message}` : a.message))))] : null,
-    h("p", {}, link(`#/ci/job/${j.id}`, "Open the job's log"))));
-  const arts = r.artifacts.length ? h("div", { class: "panel" }, h("h2", {}, "Artifacts"), h("ul", { class: "rows" },
+    j.conclusion === "skipped" ? null : h("p", {}, link(`#/ci/job/${j.id}`, "Open the job's log"))));
+  const artsP = r.artifacts.length ? h("div", { class: "panel" }, h("h2", {}, "Artifacts"), h("ul", { class: "rows" },
     r.artifacts.map((a) => h("li", {}, h("code", {}, a.name), h("span", { class: "muted" }, `${Math.max(1, Math.round(a.bytes / 1024))} KB${a.expired ? " · expired" : ""}`))))) : null;
-  return [head, jobs, arts];
+  return [head, jobs, missing, artsP];
 }
 
 async function ciJobView(jobId) {
@@ -407,12 +439,60 @@ function svgIcon(d) {
 
 // ---------- routing ----------
 
+// ---------- the gates and CI as the project defines them (gates/run_gates.sh, gates.yaml, ci.yml) ----------
+
+const gchip = (name, result, note) => h("span", { class: "g " + (result ? TONE[result] || "idle" : "idle"), title: note || "" },
+  `${name.replace(/^GT-/, "")} ${result === "PASS" ? "✓" : result === "FAIL" ? "✗" : result ? result.replace("_", " ").toLowerCase() : "not run"}`);
+const ciJobs = (decl) => decl.id === "stack" && decl.stacks ? `stack (${decl.stacks})` : decl.id;
+
+// One line per gate of the project, in the order the machine runs them: the result of this run or "not run".
+function allGates(cat, results, opts) {
+  const res = Object.fromEntries(results.map((r) => [r.gate, r]));
+  const shown = cat.gates.filter((g) => opts.orchestrator || g.by === "run_gates.sh");
+  return h("div", { class: "gate-all" }, shown.map((g) => {
+    const r = res[g.name];
+    const why = r ? r.note : g.by === "orchestrator" ? "the orchestrator's gate: see the task page"
+      : opts.only && !opts.only.includes(g.name) ? "this job does not run it" : g.mode === "full" ? "skipped by --quick, or not in this run" : "not in this run";
+    return gchip(g.name, r ? r.result : "", why);
+  }), ...results.filter((r) => !cat.gates.some((g) => g.name === r.gate)).map((r) => gchip(r.gate, r.result, r.note)));
+}
+
+async function gatesView() {
+  const c = await api("gates");
+  const cards = c.gates.filter((g) => matches(g.name, g.what, g.when, ...g.commands.map((x) => x.command))).map((g) => h("details",
+    { class: "panel check" }, h("summary", {}, h("b", {}, `${g.order}. ${g.name}`), h("span", {}, g.what),
+      h("span", { class: "muted small" }, [g.by === "orchestrator" ? "orchestrator" : "machine: " + (g.mode === "every" ? "every run" : g.mode === "full" ? "full run" : "task asks"),
+        "CI: " + (g.ci.length ? g.ci.join(", ") : "no")].join(" · "))),
+    h("dl", { class: "facts" },
+      h("dt", {}, "Runs"), h("dd", {}, g.when),
+      h("dt", {}, "In CI"), h("dd", {}, g.ci.length ? g.ci.map((j) => `job ${j}`).join(", ") : g.by === "orchestrator" ? "no (run_task.py only)" : "no (gates.yaml: ci: " + (g.ci_flag || "-") + ")"),
+      g.who ? [h("dt", {}, "Who"), h("dd", {}, g.who)] : null,
+      h("dt", {}, "KOA"), h("dd", {}, g.koa.length ? g.koa.join("; ") : "-")),
+    g.commands.length ? h("table", { class: "findings" }, h("thead", {}, h("tr", {}, h("th", {}, "Stack"), h("th", {}, "Tool"), h("th", {}, "Command"))),
+      h("tbody", {}, g.commands.map((x) => h("tr", {}, h("td", {}, x.stack || "-"), h("td", {}, x.programs.join(", ") || "-"), h("td", {}, h("code", {}, x.command))))))
+      : h("p", { class: "muted" }, "No command in gates/run_gates.sh: tools/orchestrator/run_task.py checks it."),
+    g.approves && g.approves.length ? h("p", {}, "Approves: " + g.approves.join("; ")) : null,
+    h("p", {}, "Writes: ", g.outputs.map((o) => h("code", { class: "out" }, o))),
+    g.protected.length ? h("details", {}, h("summary", {}, `Protected paths (${g.protected.length})`), h("p", {}, g.protected.map((x) => h("code", { class: "out" }, x)))) : null));
+  const w = c.ci;
+  const jobs = w.jobs.map((j) => h("li", {}, h("b", {}, ciJobs(j)),
+    h("span", { class: "muted" }, [j.needs.length ? "after " + j.needs.join(", ") : "first", j.if ? "if " + j.if : null, j.timeout ? `${j.timeout} min max` : null].filter(Boolean).join(" · ")),
+    j.gates.length ? h("span", {}, j.gates.map((g) => h("span", { class: "g idle" }, g.replace(/^GT-/, "")))) : null,
+    j.artifact ? h("code", { class: "out" }, "artifact " + j.artifact) : null,
+    h("ol", { class: "steps plain" }, j.steps.map((st) => h("li", {}, h("span", {}, st.display.length > 90 ? st.display.slice(0, 90) + "…" : st.display))))));
+  return [h("div", { class: "panel" }, h("h2", {}, "Rules"), h("ul", {}, c.rules.map((r) => h("li", {}, r)))),
+    h("h2", { class: "sec" }, "Gates, in the order they run"), cards,
+    h("div", { class: "panel" }, h("h2", {}, `CI · ${w.name || "no workflow"}`), h("p", { class: "muted" }, w.file),
+      h("ul", { class: "rows ci-jobs" }, jobs.length ? jobs : empty("No .github/workflows/ci.yml")))];
+}
+
 const ROUTES = [
   [/^board$/, () => ["Board", boardView()]],
   [/^task\/(T\d{3,}|adhoc)$/, (m) => [m[1], taskView(m[1])]],
   [/^task\/(T\d{3,}|adhoc)\/agent\/([\w.-]+\.json)$/, (m) => ["Agent", agentView(m[1], m[2])]],
   [/^task\/(T\d{3,}|adhoc)\/gate\/(\d{8}-\d{6}\.log)$/, (m) => ["Gate log", gateView(m[1], m[2])]],
   [/^ci$/, () => ["CI", ciView()]],
+  [/^gates$/, () => ["Gates", gatesView()]],
   [/^ci\/run\/(\d+)$/, (m) => ["CI run", ciRunView(m[1])]],
   [/^ci\/job\/(\d+)$/, (m) => ["CI log", ciJobView(m[1])]],
   [/^agents$/, () => ["Agents", agentsView()]],
@@ -449,7 +529,7 @@ async function render(soft, force) {
     const y = window.scrollY;
     // a refresh keeps what the person was looking at: scroll positions and folded parts
     const keep = [...view.querySelectorAll(".board, pre, details")].map((el) => [el.scrollLeft, el.scrollTop, el.open]);
-    view.replaceChildren(...[nodes].flat().filter(Boolean));
+    view.replaceChildren(...[nodes].flat(Infinity).filter(Boolean));
     FLOW.settle(view);  // diagrams take their position in the same frame, so nothing flashes
     if (soft) {
       window.scrollTo(0, y);
