@@ -368,6 +368,87 @@ def recent_agents(limit: int = 100) -> list[dict]:
     return sorted(runs, key=lambda a: a["status"] != "running")[:limit]
 
 
+# ---------- delivery workflow (BPMN): read, check, draw; a person imports it with tools/delivery/delivery_flow.py ----------
+
+def delivery():
+    sys.path.insert(0, str(ROOT / "tools/delivery"))
+    sys.path.insert(0, str(HERE.parent / "delivery"))
+    import delivery_flow  # noqa: PLC0415
+    return delivery_flow
+
+
+def workflow_info(path: pathlib.Path) -> dict:
+    df = delivery()
+    problems, model = df.check(path, ROOT)
+    plan = df.plan(path) if model and not problems else None
+    return {"version": df.version(path), "problems": problems, "model": model, "plan": plan}
+
+
+def approvals_table() -> list[list[str]]:
+    return build_status.table_rows(build_status.read(ROOT / ".claude/delivery/APPROVALS.md"))
+
+
+def workflow_current() -> dict:
+    f = ROOT / ".claude/delivery/WORKFLOW.bpmn"
+    info = workflow_info(f) if f.is_file() else {"version": "", "problems": [], "model": None, "plan": None}
+    return {"exists": f.is_file(), **info, "approvals": approvals_table(),
+            "templates": [{"name": k, "what": v} for k, v in delivery().TEMPLATES.items()]}
+
+
+def workflow_for_task(task: str) -> dict:
+    kept = ROOT / "evidence" / task / "workflow.bpmn"
+    cur = ROOT / ".claude/delivery/WORKFLOW.bpmn"
+    f = kept if kept.is_file() else cur
+    if not f.is_file():
+        return {"exists": False}
+    return {"exists": True, "kept": f == kept, **workflow_info(f)}
+
+
+def workflow_template(name: str) -> dict:
+    df = delivery()
+    text = df.template(name, ROOT)
+    tmp = ROOT / ".cpk" / "live" / f"template-{name}.bpmn"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    live.live_dir(ROOT, "adhoc")  # writes .cpk/live/.gitignore
+    tmp.write_text(text, encoding="utf-8")
+    return {"name": name, **workflow_info(tmp)}
+
+
+def check_upload(body: bytes) -> dict:
+    """Check a BPMN file sent by the page: nothing is stored or changed."""
+    tmp = ROOT / ".cpk" / "live" / f"check-{secrets.token_hex(6)}.bpmn"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    live.live_dir(ROOT, "adhoc")
+    try:
+        tmp.write_bytes(body)
+        return workflow_info(tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def output_file(task: str, stamp: str, token: str) -> dict:
+    """An output file named by a data object of the task's workflow, with {task} and {stamp} filled in."""
+    wf = workflow_for_task(task)
+    model = wf.get("model") or {}
+    names = {d["name"] for d in (model.get("data") or {}).values()}
+    try:
+        name = urllib.parse.unquote(token)
+    except ValueError:
+        name = ""
+    if name not in names:
+        raise FileNotFoundError(name)
+    if name.startswith("artifact:"):
+        return {"name": name, "artifact": name.split(":", 1)[1], "text": "", "missing": False,
+                "note": "a CI artifact: open the CI run to see it"}
+    rel = name.replace("{task}", task).replace("{stamp}", stamp)
+    path = (ROOT / rel).resolve()
+    if ROOT.resolve() not in path.parents or not path.is_file():
+        return {"name": name, "path": rel, "missing": True, "text": ""}
+    raw = path.read_bytes()[:LOG_MAX]
+    return {"name": name, "path": rel, "missing": False, "bytes": path.stat().st_size,
+            "text": redact(raw.decode("utf-8", errors="replace")), "cut": path.stat().st_size > LOG_MAX}
+
+
 # ---------- server ----------
 
 ROUTES = [
@@ -379,6 +460,11 @@ ROUTES = [
     (re.compile(r"^/api/ci/(T\d{3,}|adhoc|all)$"), lambda m: ci_runs(m.group(1))),
     (re.compile(r"^/api/ci/run/(\d{1,20})$"), lambda m: ci_jobs(int(m.group(1)))),
     (re.compile(r"^/api/ci/job/(\d{1,20})$"), lambda m: ci_log(int(m.group(1)))),
+    (re.compile(r"^/api/workflow/current$"), lambda m: workflow_current()),
+    (re.compile(r"^/api/workflow/task/(T\d{3,}|adhoc)$"), lambda m: workflow_for_task(m.group(1))),
+    (re.compile(r"^/api/workflow/template/(standard|docs-only|bugfix|hotfix)$"), lambda m: workflow_template(m.group(1))),
+    (re.compile(r"^/api/output/(T\d{3,}|adhoc)/(\d{8}-\d{6}|none)/([\w%.{}:/-]{1,300})$"),
+     lambda m: output_file(m.group(1), m.group(2), m.group(3))),
 ]
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/flow.js": ("flow.js", "text/javascript; charset=utf-8"),
@@ -419,6 +505,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, ctype = STATIC[url.path]
             return self.send(200, (WEB / name).read_bytes(), ctype)
+        if url.path == "/workflow.bpmn" and (ROOT / ".claude/delivery/WORKFLOW.bpmn").is_file():
+            return self.send(200, (ROOT / ".claude/delivery/WORKFLOW.bpmn").read_bytes(), "application/xml",
+                             {"Content-Disposition": 'attachment; filename="WORKFLOW.bpmn"'})
+        m = re.match(r"^/workflow/template/(standard|docs-only|bugfix|hotfix)\.bpmn$", url.path)
+        if m:
+            return self.send(200, delivery().template(m.group(1), ROOT).encode("utf-8"), "application/xml",
+                             {"Content-Disposition": f'attachment; filename="{m.group(1)}.bpmn"'})
         for rx, fn in ROUTES:
             m = rx.match(url.path)
             if m:
@@ -434,8 +527,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, body, "application/json; charset=utf-8", {"ETag": tag})
         return self.deny(404, "not found")
 
-    def do_POST(self):  # noqa: N802  (read-only server)
-        self.deny(405, "read-only")
+    def do_POST(self):  # noqa: N802  (read-only: the one POST checks a file and stores nothing)
+        url = urllib.parse.urlsplit(self.path)
+        if url.path != "/api/workflow/check":
+            return self.deny(405, "read-only")
+        if self.hosts and self.headers.get("Host", "") not in self.hosts:
+            return self.deny(403, "unexpected Host header")
+        origin = self.headers.get("Origin", "")
+        if origin and urllib.parse.urlsplit(origin).netloc not in (self.hosts or {self.headers.get("Host", "")}):
+            return self.deny(403, "another site may not send files here")
+        if self.key:
+            given = urllib.parse.parse_qs(url.query).get("key", [""])[0] or self.headers.get("X-Key", "")
+            if not secrets.compare_digest(given, self.key):
+                return self.deny(401, "add ?key=<access key>")
+        size = int(self.headers.get("Content-Length") or 0)
+        if size <= 0 or size > 2_000_000:
+            return self.deny(413, "send one BPMN file of at most 2 MB")
+        try:
+            body = json.dumps(check_upload(self.rfile.read(size)), ensure_ascii=False).encode()
+        except Exception as e:  # noqa: BLE001
+            return self.deny(400, html.escape(redact(str(e))[:300]))
+        return self.send(200, body, "application/json; charset=utf-8")
 
     do_PUT = do_DELETE = do_PATCH = do_POST
 

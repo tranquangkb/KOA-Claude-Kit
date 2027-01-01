@@ -189,6 +189,18 @@ svg.bpmn { display:block; width:auto; height:auto; max-width:none; font-family:i
 .bpmn .mark { font-size:15px; font-weight:700; fill:var(--ink) }
 .bpmn .node.failed .mark { fill:var(--bad) } .bpmn .node.done .mark { fill:var(--good) }
 .bpmn a.node-link { cursor:pointer } .bpmn a.node-link:hover rect, .bpmn a.node-link:focus rect { stroke:var(--accent); stroke-width:3 }
+.bpmn .node.plain rect, .bpmn .node.plain path, .bpmn .node.plain circle { fill:var(--panel); stroke:var(--ink) }
+.bpmn .node.data path { fill:var(--panel); stroke:var(--muted); stroke-width:1.5 }
+.bpmn .node.data.done path { fill:var(--good-bg); stroke:var(--good) } .bpmn .node.data.failed path { fill:var(--bad-bg); stroke:var(--bad) }
+.bpmn .node.marked rect, .bpmn .node.marked path, .bpmn .node.marked circle { stroke:var(--bad); stroke-width:3; stroke-dasharray:6 3 }
+.bpmn .assoc { fill:none; stroke:var(--muted); stroke-width:1.2; stroke-dasharray:3 3 }
+.bpmn .plus { fill:var(--panel); stroke:var(--muted); stroke-width:1.2 } .bpmn .plus-mark { stroke:var(--ink); stroke-width:1.5 }
+.wf-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 0 }
+.wf-actions a.btn, .wf-actions label.btn { display:inline-flex; align-items:center; height:40px; padding:0 14px; border-radius:10px;
+  background:var(--soft); color:var(--ink); text-decoration:none; font-weight:600; cursor:pointer }
+.wf-actions input[type=file] { display:none }
+.problems li { color:var(--bad) }
+code.cmd { display:block; padding:10px 12px; background:var(--rail); color:#d9dee3; border-radius:10px; overflow-wrap:anywhere; margin-top:6px }
 .legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-top:8px; font-size:13px }
 .legend .lg { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px;
   border:2px solid var(--idle); background:var(--idle-bg) }

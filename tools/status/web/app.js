@@ -114,11 +114,16 @@ async function taskView(id) {
     h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "log") : h("span", { class: "muted" }, "no log"),
     h("span", {}, g.results.map((x) => h("span", { class: "g " + (TONE[x.result] || "idle"), title: x.note }, `${x.gate.slice(3)} ${x.result === "PASS" ? "" : x.result}`)))));
   const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
-  const flow = h("div", {}, FLOW.draw(FLOW.task(t, lastCI.get(id) || null), "Workflow", "task:" + id));
+  const wf = await api("workflow/task/" + id).catch(() => ({ exists: false }));
+  const drawFlow = (c) => wf.exists && wf.model
+    ? FLOW.bpmn(wf.model, { states: overlay(wf.model, t, c), onNode: (n) => openShape(n, wf.model, t, c) },
+      `Workflow · version ${wf.version}${wf.kept ? " (the one this task started with)" : ""}`, "task:" + id)
+    : FLOW.draw(FLOW.task(t, c), "Workflow", "task:" + id);
+  const flow = h("div", {}, drawFlow(lastCI.get(id) || null));
   api("ci/" + id).then((c) => {
     lastCI.set(id, c);
     ci.replaceChildren(...ciRows(c));
-    if (c._new && c.runs && c.runs.length) { flow.replaceChildren(FLOW.draw(FLOW.task(t, c), "Workflow", "task:" + id)); FLOW.settle(flow); }
+    if (c._new && c.runs && c.runs.length) { flow.replaceChildren(drawFlow(c)); FLOW.settle(flow); }
   }).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
   return [flow, now, h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
@@ -337,6 +342,7 @@ window.addEventListener("popstate", () => closeModal(true));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 async function nodeBody(n) {
+  if (n.body) return n.body();
   const sec = (label, ...kids) => h("section", {}, h("h3", {}, label), kids);
   let m;
   if (n.link && (m = n.link.match(/^#\/task\/([^/]+)\/agent\/(.+)$/))) {
@@ -405,6 +411,177 @@ function svgIcon(d) {
   return svg;
 }
 
+// ---------- the delivery workflow (BPMN): live state on the project's own diagram ----------
+
+const stateOf = (status) => status === "running" || status === "in_progress" || status === "queued" ? "running"
+  : /fail|error|cancel|timed_out/.test(status || "") ? "failed" : status ? "done" : "todo";
+
+function overlay(model, t, ci) {
+  const st = {};
+  const status = (t.row || {}).status || "draft";
+  const started = t.agents.length || t.gate_runs.length || !["draft", "approved"].includes(status);
+  for (const n of Object.values(model.nodes).filter((x) => !x.parent)) {
+    if (n.prefix === "agent") {
+      const last = t.agents.filter((a) => a.agent === n.ref).at(-1);
+      st[n.id] = last ? stateOf(last.status) : "todo";
+    } else if (n.prefix === "gate") {
+      const res = t.gate_runs.map((g) => g.results.find((r) => r.gate === n.ref)).filter(Boolean).at(-1);
+      st[n.id] = !res ? "todo" : res.result === "FAIL" ? "failed" : res.result === "PASS" ? "done" : "todo";
+    } else if (n.prefix === "ci") {
+      const last = ((ci && ci.runs) || [])[0];
+      st[n.id] = last ? stateOf(last.status !== "completed" ? last.status : last.conclusion) : "todo";
+    } else if (n.prefix === "approve") {
+      st[n.id] = status === "merged" ? "done" : status === "waiting_human" ? "running" : "todo";
+    } else if (n.tag === "startEvent") {
+      st[n.id] = started ? "done" : "todo";
+    } else if (n.tag === "endEvent") {
+      st[n.id] = status === "merged" ? "done" : ["blocked", "review_fail"].includes(status) ? "failed" : "todo";
+    }
+  }
+  // a gateway shows the result of the step before it
+  for (const n of Object.values(model.nodes).filter((x) => !x.parent && x.tag.includes("Gateway"))) {
+    const before = Object.values(model.flows).find((f) => f.target === n.id && !model.nodes[f.source].tag.includes("Gateway"));
+    st[n.id] = before ? (st[before.source] === "running" ? "todo" : st[before.source] || "todo") : "todo";
+  }
+  return st;
+}
+
+async function showOutput(box, d, task, stamp, back) {
+  box.replaceChildren(h("p", { class: "muted" }, "Loading…"));
+  let o;
+  try { o = await api(`output/${task}/${stamp || "none"}/${encodeURIComponent(d.name)}`); }
+  catch (e) { o = { missing: true, name: d.name, error: e.message }; }
+  box.replaceChildren(...[h("button", { class: "more", onclick: back }, "‹ Back to the steps"),
+    h("div", { class: "m-head" }, chip(o.missing ? "not produced" : "done", o.missing ? "bad" : "good"), h("code", {}, o.path || d.name)),
+    o.artifact ? h("p", {}, `CI artifact ${o.artifact}. `, o.note || "") :
+      o.missing ? h("p", { class: "bad" }, o.error || "The step ran but this file is not there: the gate did not write it.") :
+        [h("p", { class: "muted" }, `${o.bytes} bytes${o.cut ? ", the start only" : ""}`), pre(o.text)]].flat(Infinity).filter(Boolean));
+}
+
+async function subBody(n, model, t, ci) {
+  const kids = Object.values(model.nodes).filter((x) => x.parent === n.id && x.prefix === "step");
+  const states = {};
+  let stamp = "", note = "", jobs = [];
+  if (n.prefix === "gate") {
+    const last = t.gate_runs.filter((g) => g.results.some((r) => r.gate === n.ref)).at(-1);
+    stamp = last ? last.stamp : "";
+    const detail = last && last.log ? await api(`gate/${t.id}/${last.log}`) : null;
+    for (const k of kids) {
+      const c = detail && detail.checks.find((x) => x.gate === n.ref && (x.tool === k.ref || x.command.includes(k.ref)));
+      states[k.id] = c ? (c.result === "FAIL" ? "failed" : c.result === "PASS" ? "done" : "todo") : "todo";
+      for (const o of k.outputs) states[o] = c ? (c.result === "FAIL" ? "failed" : "done") : "plain";
+    }
+    note = last ? `Gate run ${last.stamp}` : "This gate has not run for this task yet.";
+  } else {
+    const run = ((ci && ci.runs) || [])[0];
+    const r = run ? await api(`ci/run/${run.id}`).catch(() => null) : null;
+    jobs = r ? r.jobs : [];
+    for (const k of kids) {
+      const j = jobs.find((x) => x.name.toLowerCase().includes(k.ref.toLowerCase()));
+      states[k.id] = j ? stateOf(j.status !== "completed" ? j.status : j.conclusion) : "todo";
+    }
+    note = run ? `CI run ${run.id} on ${run.branch}` : "CI has not run for this task yet.";
+  }
+  const ran = kids.filter((k) => states[k.id] !== "todo");
+  for (const e of Object.values(model.nodes).filter((x) => x.parent === n.id && x.tag.includes("Event"))) {
+    states[e.id] = e.tag === "startEvent" ? (ran.length ? "done" : "todo") : (kids.length && ran.length === kids.length ? (kids.some((k) => states[k.id] === "failed") ? "failed" : "done") : "todo");
+  }
+  const overall = kids.some((k) => states[k.id] === "failed") ? "failed" : kids.some((k) => states[k.id] === "running") ? "running"
+    : !ran.length ? "not run" : ran.length === kids.length ? "done" : "partly run";
+  const box = h("div", {});
+  const steps = () => {
+    const { svg } = FLOW.bpmnSvg(model, { plane: n.id, states, onData: (d) => showOutput(box, d, t.id, stamp, steps) });
+    box.replaceChildren(h("p", { class: "muted" }, note), h("div", { class: "flowwrap" }, svg),
+      h("ul", { class: "rows" }, kids.map((k) => h("li", {}, chip(states[k.id] === "todo" ? "not run" : states[k.id], states[k.id] === "todo" ? "idle" : undefined),
+        h("b", {}, `step:${k.ref}`), h("span", {}, k.label),
+        k.outputs.map((o) => model.data[o] ? h("button", { class: "chip", onclick: () => showOutput(box, model.data[o], t.id, stamp, steps) },
+          model.data[o].name) : null)))));
+  };
+  steps();
+  return [h("div", { class: "m-head" }, chip(overall, overall === "partly run" || overall === "not run" ? "idle" : undefined), h("b", {}, n.name)), box];
+}
+
+function openShape(n, model, t, ci) {
+  if (n.prefix === "agent") {
+    const last = t.agents.filter((a) => a.agent === n.ref).at(-1);
+    return FLOW.open(last ? { label: n.name, link: `#/task/${t.id}/agent/${last.file}` }
+      : { label: n.name, state: "todo", title: `${n.name}\nThis agent has not run for this task yet.` });
+  }
+  if (n.tag === "subProcess") {
+    const last = n.prefix === "gate" ? t.gate_runs.filter((g) => g.results.some((r) => r.gate === n.ref)).at(-1) : null;
+    const run = n.prefix === "ci" ? ((ci && ci.runs) || [])[0] : null;
+    return FLOW.open({ label: n.name, link: last && last.log ? `#/task/${t.id}/gate/${last.log}` : run ? `#/ci/run/${run.id}` : null,
+      body: () => subBody(n, model, t, ci) });
+  }
+  const st = overlay(model, t, ci)[n.id] || "todo";
+  return FLOW.open({ label: n.name, state: st, title: [n.name, n.lane ? `lane: ${n.lane}` : "",
+    n.prefix === "approve" ? `${(t.row || {}).reason || ""}` : ""].filter(Boolean).join("\n") });
+}
+
+async function workflowView(name) {
+  const w = name ? await api("workflow/template/" + name) : await api("workflow/current");
+  document.getElementById("title").textContent = name ? `Template: ${name}` : "Delivery workflow";
+  const out = [];
+  const result = h("div", {});
+  const showCheck = (r, fileName) => {
+    const marks = new Set(r.problems.map((p) => p.element).filter(Boolean));
+    result.replaceChildren(
+      h("div", { class: "panel" }, h("h2", {}, r.problems.length ? `${fileName}: ${r.problems.length} problem(s)` : `${fileName}: no problem`),
+        r.problems.length ? h("ul", { class: "rows problems" }, r.problems.map((p) => h("li", {}, p.text)))
+          : [h("p", {}, `Version ${r.version}. The approver makes it the workflow for new tasks with:`),
+            h("code", { class: "cmd" }, `python3 tools/delivery/delivery_flow.py import ${fileName} --by "<your name>"`),
+            h("p", { class: "muted" }, "Claude cannot run this: the hook blocks it. Tasks already running keep their version.")]),
+      r.model ? FLOW.bpmn(r.model, { base: "plain", marks, onNode: (n) => FLOW.open({ label: n.name, title: n.name }) }, `Checked: ${fileName}`, "wf:check") : null);
+    FLOW.settle(result);
+  };
+  const file = h("input", { type: "file", id: "wf-file", accept: ".bpmn,.xml", onchange: async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    result.replaceChildren(h("p", { class: "muted" }, "Checking…"));
+    try {
+      const res = await fetch("api/workflow/check" + (KEY ? "?key=" + encodeURIComponent(KEY) : ""),
+        { method: "POST", headers: { "Content-Type": "application/xml" }, body: await f.text() });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || res.statusText);
+      showCheck(body, f.name);
+    } catch (err) { result.replaceChildren(h("div", { class: "panel bad" }, err.message)); }
+  } });
+  if (!name && !w.exists) {
+    out.push(h("div", { class: "panel" }, h("h2", {}, "No delivery workflow yet"),
+      h("p", {}, "A person picks a template to start from:"),
+      h("code", { class: "cmd" }, 'python3 tools/delivery/delivery_flow.py init --template standard --by "<your name>"')));
+  } else if (w.model) {
+    const marks = new Set(w.problems.map((p) => p.element).filter(Boolean));
+    out.push(FLOW.bpmn(w.model, { base: "plain", marks, onNode: (n) => {
+      if (n.tag !== "subProcess") return FLOW.open({ label: n.name, title: [n.name, n.lane ? `lane: ${n.lane}` : ""].filter(Boolean).join("\n") });
+      return FLOW.open({ label: n.name, body: () => {
+        const kids = Object.values(w.model.nodes).filter((x) => x.parent === n.id && x.prefix === "step");
+        const { svg } = FLOW.bpmnSvg(w.model, { plane: n.id, base: "plain" });
+        return [h("div", { class: "m-head" }, h("b", {}, n.name)), h("div", { class: "flowwrap" }, svg),
+          h("ul", { class: "rows" }, kids.map((k) => h("li", {}, h("b", {}, `step:${k.ref}`), h("span", {}, k.label),
+            k.outputs.map((o) => w.model.data[o] ? h("code", {}, w.model.data[o].name) : null))))];
+      } });
+    } }, name ? `Template ${name} · built from this project's roles and gates` : `Version ${w.version}`, name ? "wf:t:" + name : "wf:current"));
+    if (w.problems.length) out.push(h("div", { class: "panel" }, h("h2", {}, `${w.problems.length} problem(s)`),
+      h("ul", { class: "rows problems" }, w.problems.map((p) => h("li", {}, p.text)))));
+  }
+  out.push(h("div", { class: "panel" }, h("h2", {}, name ? "Use this template" : "Change the workflow"),
+    h("p", {}, "Draw it in bpmn.io or Camunda Modeler, then check the file here. Only the approver can make it the workflow, at a terminal."),
+    h("div", { class: "wf-actions" },
+      !name && w.exists ? h("a", { class: "btn", href: "workflow.bpmn", download: "WORKFLOW.bpmn" }, "Export the current file") : null,
+      name ? h("a", { class: "btn", href: `workflow/template/${name}.bpmn`, download: `${name}.bpmn` }, "Download this template") : null,
+      h("label", { class: "btn", for: "wf-file" }, "Check a file…", file)),
+    result));
+  if (!name) {
+    out.push(h("div", { class: "panel" }, h("h2", {}, "Templates"), h("ul", { class: "rows" }, w.templates.map((x) => h("li", {},
+      link(`#/workflow/template/${x.name}`, x.name), h("span", { class: "muted" }, x.what))))));
+    if (w.approvals.length) out.push(h("div", { class: "panel" }, h("h2", {}, "Versions and approvals"),
+      h("ul", { class: "rows" }, w.approvals.slice().reverse().map((r) => h("li", {}, h("span", { class: "when" }, when(r[0])),
+        h("code", {}, r[1]), h("b", {}, r[2]), h("span", { class: "muted" }, [r[3], r[4]].filter(Boolean).join(" · ")))))));
+  }
+  return out;
+}
+
 // ---------- routing ----------
 
 const ROUTES = [
@@ -417,6 +594,8 @@ const ROUTES = [
   [/^ci\/job\/(\d+)$/, (m) => ["CI log", ciJobView(m[1])]],
   [/^agents$/, () => ["Agents", agentsView()]],
   [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
+  [/^workflow$/, () => ["Delivery workflow", workflowView(null)]],
+  [/^workflow\/template\/(standard|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
   [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
 ];
 
@@ -424,6 +603,7 @@ function parent(route) {
   const m = route.match(/^(task\/[^/]+)\/.+$/);
   if (m) return "#/" + m[1];
   if (/^ci\/(run|job)\//.test(route)) return "#/ci";
+  if (/^workflow\//.test(route)) return "#/workflow";
   return "#/board";
 }
 

@@ -11,6 +11,17 @@ const FLOW = (() => {
     for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
     return el;
   };
+  // two lines at most, broken between words
+  const wrap2 = (t, n) => {
+    const words = String(t || "").split(/\s+/);
+    const lines = [""];
+    for (const w of words) {
+      const cur = lines[lines.length - 1];
+      if ((cur + " " + w).trim().length <= n || !cur) lines[lines.length - 1] = (cur + " " + w).trim();
+      else lines.push(w);
+    }
+    return lines.length > 2 ? [lines[0], cut(lines.slice(1).join(" "), n)] : lines.map((l) => cut(l, n));
+  };
   const cut = (t, n) => { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
   const GATE_CMD = /(pytest|test|gate|ruff|lint|eslint|mypy|tsc|build|check)/i;
 
@@ -197,8 +208,105 @@ const FLOW = (() => {
       h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
   }
 
+  // ---------- a BPMN file drawn from its own diagram (shapes and edges), with the live state laid over it ----------
+
+  function frame(svg, W, caption, key, focusX, extra) {
+    const wrap = h("div", { class: "flowwrap" }, svg);
+    const target = () => Math.max(0, focusX - wrap.clientWidth / 2);
+    wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
+    wrap._place = () => {
+      if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
+      wrap.scrollLeft = key && key in pos ? pos[key] : target();
+      if (key) pos[key] = wrap.scrollLeft;
+    };
+    const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
+      onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
+    const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
+    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
+      wrap, h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")), extra || null);
+  }
+
+  // opts: { plane: sub-process id or "", states: {id: state}, marks: Set of ids with a problem, onNode(n), onData(d) }
+  function bpmnSvg(model, opts) {
+    const plane = opts.plane || "";
+    const states = opts.states || {};
+    const marks = opts.marks || new Set();
+    const nodes = Object.values(model.nodes).filter((n) => n.parent === plane && n.bounds);
+    const flows = Object.values(model.flows).filter((f) => f.parent === plane && f.points.length);
+    // a data object belongs to the diagram plane it is drawn on: the main one, or the plane of a sub-process
+    const data = Object.values(model.data).filter((d) => d.bounds && (plane ? model.plane[d.id] === plane : !(model.plane[d.id] in model.nodes)));
+    const assoc = model.assoc.filter((a) => nodes.some((n) => n.id === a.from) && a.points.length);
+    const lanes = plane ? [] : model.lanes.filter((l) => l.bounds);
+    const boxes = [...nodes.map((n) => n.bounds), ...data.map((d) => d.bounds), ...lanes.map((l) => l.bounds)];
+    const x0 = Math.min(...boxes.map((b) => b.x)) - 20, y0 = Math.min(...boxes.map((b) => b.y)) - 20;
+    const W = Math.max(...boxes.map((b) => b.x + b.width)) - x0 + 20, H = Math.max(...boxes.map((b) => b.y + b.height)) - y0 + 40;
+    const svg = s("svg", { class: "bpmn", viewBox: `${x0} ${y0} ${W} ${H}`, width: W, height: H, role: "img" },
+      s("defs", {}, s("marker", { id: "arr2", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
+        s("path", { d: "M0 0L10 5L0 10z", class: "arrow" }))));
+    lanes.forEach((l, i) => {
+      const b = l.bounds;
+      svg.append(s("rect", { x: b.x, y: b.y, width: b.width, height: b.height, class: i % 2 ? "lane alt" : "lane" }),
+        s("text", { x: b.x + 8, y: b.y + 18, class: "lane-name" }, l.name));
+    });
+    for (const f of flows) {
+      const d = "M" + f.points.map((p) => `${p[0]} ${p[1]}`).join("L");
+      const no = /fail|reject|repair|\bno\b/i.test(f.name || "");
+      svg.append(s("path", { d, class: "flow" + (no ? " no" : ""), "marker-end": "url(#arr2)" }));
+      if (f.name) {
+        const [a, b] = [f.points[0], f.points[1] || f.points[0]];
+        svg.append(s("text", { x: (a[0] + b[0]) / 2 + 4, y: (a[1] + b[1]) / 2 - 6, class: "flow-label" + (no ? " no" : "") }, cut(f.name, 18)));
+      }
+    }
+    for (const a of assoc) svg.append(s("path", { d: "M" + a.points.map((p) => `${p[0]} ${p[1]}`).join("L"), class: "assoc" }));
+    let focusX = x0;
+    for (const n of nodes) {
+      const b = n.bounds, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      const st = states[n.id] || opts.base || "todo";
+      if (st === "running" || (st !== "todo" && st !== "plain" && focusX < cx)) focusX = cx;
+      const cls = `node ${n.tag === "subProcess" ? "task sub" : n.tag.includes("Gateway") ? "gateway" : n.tag.includes("Event") ? (n.tag === "endEvent" ? "end" : "start") : "task"} ${st}${marks.has(n.id) ? " marked" : ""}`;
+      let g;
+      if (n.tag.includes("Gateway")) {
+        g = s("g", { class: cls }, s("path", { d: `M${cx} ${b.y}L${b.x + b.width} ${cy}L${cx} ${b.y + b.height}L${b.x} ${cy}z` }),
+          s("text", { x: cx, y: cy + 5, class: "mark", "text-anchor": "middle" }, st === "failed" ? "✕" : st === "done" ? "✓" : "×"),
+          s("text", { x: cx, y: b.y + b.height + 14, class: "t2", "text-anchor": "middle" }, cut(n.name, 22)));
+      } else if (n.tag.includes("Event")) {
+        g = s("g", { class: cls }, s("circle", { cx, cy, r: b.width / 2 }),
+          s("text", { x: cx, y: b.y + b.height + 14, class: "t2", "text-anchor": "middle" }, cut(n.name, 22)));
+      } else {
+        const tag = n.prefix ? `${n.prefix}:${n.ref}` : "";
+        g = s("g", { class: cls }, s("rect", { x: b.x, y: b.y, width: b.width, height: b.height, rx: 10 }),
+          tag ? s("text", { x: b.x + 8, y: b.y + 18, class: "t2" }, cut(tag, 20)) : null,
+          wrap2(n.label || n.name, 17).map((line, i) => s("text", { x: b.x + 8, y: b.y + (tag ? 38 : 30) + i * 16, class: "t1" }, line)),
+          n.tag === "subProcess" ? [s("rect", { x: cx - 7, y: b.y + b.height - 16, width: 14, height: 14, class: "plus" }),
+            s("path", { d: `M${cx - 4} ${b.y + b.height - 9}H${cx + 4}M${cx} ${b.y + b.height - 13}V${b.y + b.height - 5}`, class: "plus-mark" })] : null,
+          n.approval ? s("text", { x: b.x + b.width - 8, y: b.y + 18, class: "t2", "text-anchor": "end" }, "person") : null);
+      }
+      g.prepend(s("title", {}, [n.name, st === "todo" ? "not started" : st === "plain" ? "" : st].filter(Boolean).join("\n")));
+      const a = s("a", { href: "#", class: "node-link", tabindex: 0 }, g);
+      a.addEventListener("click", (ev) => { ev.preventDefault(); if (opts.onNode) opts.onNode(n); });
+      svg.append(a);
+    }
+    for (const d of data) {
+      const b = d.bounds, st = states[d.id] || "plain";
+      const fold = 10;
+      const g = s("g", { class: `node data ${st}${marks.has(d.id) ? " marked" : ""}` },
+        s("path", { d: `M${b.x} ${b.y}H${b.x + b.width - fold}L${b.x + b.width} ${b.y + fold}V${b.y + b.height}H${b.x}z` }),
+        s("text", { x: b.x + b.width / 2, y: b.y + b.height + 14, class: "t2", "text-anchor": "middle" }, cut(d.name, 26)));
+      g.prepend(s("title", {}, d.name));
+      const a = s("a", { href: "#", class: "node-link", tabindex: 0 }, g);
+      a.addEventListener("click", (ev) => { ev.preventDefault(); if (opts.onData) opts.onData(d); });
+      svg.append(a);
+    }
+    return { svg, W, focusX: focusX - x0 };
+  }
+
+  function bpmn(model, opts, caption, key, extra) {
+    const { svg, W, focusX } = bpmnSvg(model, opts);
+    return frame(svg, W, caption, key, focusX, extra);
+  }
+
   // called right after the diagram is in the page, before the browser paints
   const settle = (root) => { for (const w of root.querySelectorAll(".flowwrap")) if (w._place) w._place(); };
 
-  return { task, agent, draw, settle, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
+  return { task, agent, draw, settle, bpmn, bpmnSvg, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
 })();
