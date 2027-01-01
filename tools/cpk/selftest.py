@@ -8,6 +8,7 @@ No network; the gate tools need not be installed. Exits 1 when a case fails.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,39 @@ def hook(root, tool, role, **inp):
     if role:
         data["agent_type"] = role
     return sh([sys.executable, ".claude/hooks/enforce_roles.py"], root, json.dumps(data)).returncode
+
+
+def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
+    """Delivery workflow in BPMN: templates, the Kit drawing rules, who may import, the task's own version."""
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df  # noqa: PLC0415
+    good = [n for n in df.TEMPLATES if not df.check(KIT / f"templates/workflows/{n}.bpmn", KIT)[0]]
+    ok(good == list(df.TEMPLATES), "the four workflow templates (standard, docs-only, bugfix, hotfix) follow the BPMN and Kit rules")
+    text = (KIT / "templates/workflows/standard.bpmn").read_text(encoding="utf-8")
+    cases = {
+        "K01": text.replace('name="reviewer"', 'name="auditor"', 1),
+        "K02": text.replace('name="agent:coder Write the change"', 'name="Write the change"', 1),
+        "K04": text.replace("gate:GT-BUILD", "gate:GT-NOPE", 1),
+        "K07": text.replace('name="passed"', 'name="next"', 1),
+        "K08": re.sub(r'name="step:(\w[\w-]*) Run \1"', 'name="step:eslint Run eslint"', text, count=1),
+        "B01": '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>' + text.split("?>", 1)[1],
+    }
+    found = {}
+    for code, body in cases.items():
+        f = tmp / f"wf-{code}.bpmn"
+        f.write_text(body, encoding="utf-8")
+        found[code] = any(p["code"] == code for p in df.check(f, KIT)[0])
+    ok(all(found.values()), f"the Kit drawing rules catch a lane that is no role, a name without prefix, an unknown gate, "
+       f"a gate with no fail path, a step that is no gate command, and entities ({found})")
+    hook = KIT / ".claude/hooks/block_protected.py"
+    codes = [sh([sys.executable, str(hook)], KIT, inp=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}})).returncode
+             for c in ("python3 tools/delivery/delivery_flow.py import x.bpmn --by Alex",
+                       "python3 tools/delivery/delivery_flow.py init --template hotfix --by Alex",
+                       "cp x.bpmn .claude/delivery/WORKFLOW.bpmn", "python3 tools/delivery/delivery_flow.py check")]
+    ok(codes == [2, 2, 2, 0], "only a person imports or starts the delivery workflow: the hook blocks Claude, checking is free")
+    wf = mono / ".claude/delivery/WORKFLOW.bpmn"
+    ok(wf.exists() and not df.check(wf, mono)[0] and "| template standard |" in (mono / ".claude/delivery/APPROVALS.md").read_text(),
+       "init gives a project without a workflow the standard template, built from its own roles and gates, and records it")
 
 
 def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
@@ -145,6 +179,27 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
            and c0.get("findings") == [{"file": "src/a.py", "line": 14, "rule": "E-ROUND", "severity": "ERROR",
                                        "message": "float used for money"}] and tag and same == 304,
            "the gate page reads tool, version, exit code, time, counts and findings from the log; an unchanged answer is 304")
+        tpl = (site / "templates/workflows/standard.bpmn").read_bytes()
+        bad = tpl.replace(b'name="agent:coder Write the change"', b'name="Write the change"', 1)
+        xxe = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>' + tpl.split(b"?>", 1)[1]
+
+        def post(body, origin=None):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/workflow/check", data=body, method="POST",
+                                         headers={"Content-Type": "application/xml", **({"Origin": origin} if origin else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as res:  # noqa: S310  (local test server)
+                    return res.status, json.loads(res.read().decode())
+            except urllib.error.HTTPError as e:
+                return e.code, {}
+        c_ok, r_ok = post(tpl)
+        c_bad, r_bad = post(bad)
+        c_x, r_x = post(xxe)
+        c_o, _ = post(tpl, origin="https://evil.example")
+        ok(c_ok == 200 and r_ok.get("problems") == [] and r_ok.get("model") and r_ok["plan"]["gates"]
+           and c_bad == 200 and any(p["code"] == "K02" for p in r_bad.get("problems", []))
+           and any(p["code"] == "B01" for p in r_x.get("problems", [])) and c_o == 403
+           and not list((site / ".claude").glob("delivery/**/*.bpmn")),
+           "the page checks an uploaded BPMN file (Kit drawing rules, no entities) and stores nothing; other sites are refused")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
            and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200
@@ -246,6 +301,7 @@ def main() -> int:
             ok((mono / rel).exists(), f"{rel} exists")
         ok(sh(["bash", "-n", "gates/run_gates.sh"], mono).returncode == 0, "gates/run_gates.sh is valid bash")
         progress_page(tmp, mono)
+        delivery_workflow(tmp, mono)
         s = json.loads((mono / ".claude/settings.json").read_text())
         ok("enforce_roles.py" in json.dumps(s["hooks"]), "settings wire the enforce_roles hook")
         ok(any(d.startswith("Read(./node_modules") for d in s["permissions"]["deny"]), "reading node_modules is denied")

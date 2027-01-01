@@ -22,6 +22,17 @@ version a project records when it installs or upgrades the Kit.
   `07_Assurance/WORKFLOW_LOG.md`, and refuses a step out of order or DONE on an approval step. The hook blocks Claude
   from running `workflow.py approve` or `reject` and from editing the log, so only a person records an approval.
   Follow-the-file, not a BPMN engine.
+- Delivery workflow in BPMN, `.claude/delivery/WORKFLOW.bpmn` (protected), with `tools/delivery/delivery_flow.py`:
+  `check` (the BPMN rules plus drawing rules K01-K09: lanes are roles, steps prefixed `agent:`, `gate:`, `ci:`,
+  `approve:`, gates and CI as sub-processes whose `step:` tasks are gate commands with an output file, a pass and a
+  fail path after each gate, CI and approval), `export`, `plan`, four templates (`templates/workflows/`: standard,
+  docs-only, bugfix, hotfix) and `import` / `init`, which only a person runs (the hook blocks Claude) and which keep
+  every version and an approvals log. `cpk_init init --workflow` sets one up from the project's roles and gates. The
+  orchestrator copies the workflow into `evidence/<task>/workflow.bpmn` when a task starts (the task keeps that
+  version), adds its gates to the required gates and waits for the approver when it has an approval step. The
+  progress page has a Workflow page (the diagram, versions, templates, export, and a check of a file you pick), draws
+  each task on its own workflow with the live state, opens a gate or CI into its steps and output files, and marks an
+  output that was not produced. XML with a DOCTYPE or entities is refused.
 - Core rules 9 and 10: documents follow the output standard; a project workflow is followed step by step.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.
