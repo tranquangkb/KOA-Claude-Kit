@@ -62,7 +62,7 @@ def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     sys.path.insert(0, str(KIT / "tools/delivery"))
     import delivery_flow as df  # noqa: PLC0415
     good = [n for n in df.TEMPLATES if not df.check(KIT / f"templates/workflows/{n}.bpmn", KIT)[0]]
-    ok(good == list(df.TEMPLATES), "the four workflow templates (standard, docs-only, bugfix, hotfix) follow the BPMN and Kit rules")
+    ok(good == list(df.TEMPLATES), "the five workflow templates (standard, parallel, docs-only, bugfix, hotfix) follow the BPMN and Kit rules")
     text = (KIT / "templates/workflows/standard.bpmn").read_text(encoding="utf-8")
     cases = {
         "K01": text.replace('name="reviewer"', 'name="auditor"', 1),
@@ -79,6 +79,44 @@ def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
         found[code] = any(p["code"] == code for p in df.check(f, KIT)[0])
     ok(all(found.values()), f"the Kit drawing rules catch a lane that is no role, a name without prefix, an unknown gate, "
        f"a gate with no fail path, a step that is no gate command, and entities ({found})")
+    par = df.plan(KIT / "templates/workflows/parallel.bpmn", KIT)["stages"]
+    split = [b for b in par["build"] if isinstance(b, dict) and b.get("kind") == "parallel"]
+    ok(len(split) == 1 and [[a["role"] for a in br] for br in split[0]["branches"]] == [["coder"], ["tester"]]
+       and all(a["scope"] for br in split[0]["branches"] for a in br) and [r["role"] for r in par["review"]] == ["reviewer"]
+       and {r["role"] for r in par["repair"].values()} == {"coder"} and par["gates"],
+       "the parallel template runs coder and tester at the same time, each with its koa:scope, then the gates (repaired by the coder) and the reviewer")
+    ptext = (KIT / "templates/workflows/parallel.bpmn").read_text(encoding="utf-8")
+    scopes = re.findall(r'koa:scope="([^"]*)"', ptext)
+    gate_ids = re.findall(r'<bpmn:subProcess id="(Activity_gate_\d+)"', text)
+    wrong = {
+        # K10: a coder placed after the first gate (the gate's pass flow now goes to a new writing agent)
+        "K10 writer after a gate": text.replace('name="agent:reviewer', 'name="agent:coder', 1),
+        "K10 inclusive gateway": text.replace("bpmn:exclusiveGateway", "bpmn:inclusiveGateway"),
+        "K11 no scope": ptext.replace(f'koa:scope="{scopes[0]}"', "", 1),
+        "K11 overlap": ptext.replace(f'koa:scope="{scopes[1]}"', f'koa:scope="{scopes[0]}"', 1),
+        "K04 orchestrator gate": text.replace("gate:GT-BUILD", "gate:GT-REVIEW", 1),
+    }
+    got = {}
+    for name, body in wrong.items():
+        f = tmp / f"wf-{name.replace(' ', '_')}.bpmn"
+        f.write_text(body, encoding="utf-8")
+        got[name] = any(p["code"] == name.split()[0] for p in df.check(f, KIT)[0])
+    ok(all(got.values()), f"what the orchestrator cannot run is refused: a writer after a gate, an inclusive gateway, "
+       f"a parallel agent without koa:scope or with a scope another branch has, an orchestrator gate drawn as a gate ({got})")
+    gy = tmp / "gatecheck"
+    for rel in ("gates", ".github"):
+        shutil.copytree(KIT / rel, gy / rel)
+    (gy / ".claude").mkdir(parents=True)
+    shutil.copy(KIT / ".claude/roles.yaml", gy / ".claude/roles.yaml")
+    rg = gy / "gates/run_gates.sh"
+    rg.write_text(re.sub(r"^if selected GT-SEC\b.*$", "# removed", rg.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+    probs = df.check(KIT / "templates/workflows/standard.bpmn", gy)[0]
+    ok(any(p["code"] == "K04" and "GT-SEC" in p["text"] and "run_gates.sh" in p["text"] for p in probs),
+       "a gate that gates.yaml has but run_gates.sh does not run is refused (K04): a new gate is defined in both first")
+    f = tmp / "wf-ci.bpmn"
+    f.write_text(text.replace('name="step:changes Find changed stacks"', 'name="step:deploy Deploy the release"', 1), encoding="utf-8")
+    probs = df.check(f, KIT)[0]
+    ok(any(p["code"] == "K05" and "ci.yml" in p["text"] for p in probs), "a CI step that is no job of ci.yml is refused (K05)")
     hook = KIT / ".claude/hooks/block_protected.py"
     codes = [sh([sys.executable, str(hook)], KIT, inp=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}})).returncode
              for c in ("python3 tools/delivery/delivery_flow.py import x.bpmn --by Alex",
@@ -219,6 +257,9 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
            and any(p["code"] == "B01" for p in r_x.get("problems", [])) and c_o == 403
            and not list((site / ".claude").glob("delivery/**/*.bpmn")),
            "the page checks an uploaded BPMN file (Kit drawing rules, no entities) and stores nothing; other sites are refused")
+        est = json.loads(get("/api/workflow/template/parallel")[1] or "{}").get("estimate", {})
+        ok(est.get("sessions") == 3 and est.get("writers") == 2 and est.get("at_once") == 2 and "usd" in est,
+           "the Workflow page estimates one run: the parallel template starts 3 sessions, 2 of them at the same time")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
            and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200
@@ -230,6 +271,47 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     finally:
         srv.terminate()
         srv.wait(timeout=10)
+
+
+def parallel_run(tmp: pathlib.Path, rt) -> None:
+    """The orchestrator's parallel split with a fake agent: the join, a change outside koa:scope, a conflict."""
+    saved = rt.ROOT, rt.STATE
+    repo = make_repo(tmp / "par", "repo", {"src/a.py": "a = 1\n", "tests/test_a.py": "def test(): pass\n", "OPEN.md": "# Open\n"})
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "chore: init"], repo)
+    rt.ROOT, rt.STATE = repo, repo / "state.json"
+    roles = {"shared_write": ["OPEN.md"]}
+
+    def fake(writes):
+        def run(task, path, st, rl):
+            for rel, body in writes[st.role].items():
+                (path / rel).parent.mkdir(parents=True, exist_ok=True)
+                (path / rel).write_text(body, encoding="utf-8")
+        return run
+
+    def case(task, writes):
+        wt = repo.parent / f"wt-{task}"
+        sh(["git", "worktree", "add", str(wt), "-b", f"task/{task}"], repo)
+        branches = [[rt.Step("c", "coder", "Write the change", ["src/**"])], [rt.Step("t", "tester", "Write the tests", ["tests/**"])]]
+        try:
+            rt.run_parallel(task, wt, branches, roles, {}, runner=fake(writes))
+            return wt, ""
+        except SystemExit as e:
+            return wt, str(e)
+
+    try:
+        wt, err = case("T1", {"coder": {"src/b.py": "b = 2\n"}, "tester": {"tests/test_b.py": "def test_b(): pass\n"}})
+        ok(not err and (wt / "src/b.py").exists() and (wt / "tests/test_b.py").exists()
+           and "task/T1-part1" not in sh(["git", "branch"], repo).stdout,
+           "parallel branches join into the task branch, and their worktrees and branches are removed")
+        wt, err = case("T2", {"coder": {"src/c.py": "c = 3\n"}, "tester": {"src/d.py": "d = 4\n"}})
+        ok("outside its koa:scope" in err and "task/T2-part2" in sh(["git", "branch"], repo).stdout,
+           "a branch that changes a file outside its koa:scope stops the task and keeps the branches")
+        wt, err = case("T3", {"coder": {"OPEN.md": "# Open\ncoder\n"}, "tester": {"OPEN.md": "# Open\ntester\n"}})
+        ok("conflict" in err and not sh(["git", "status", "--porcelain"], wt).stdout.strip(),
+           "a conflict at the join stops the task, aborts the merge and keeps the branches")
+    finally:
+        rt.ROOT, rt.STATE = saved
 
 
 def fake_claude(tmp: pathlib.Path, answers: dict) -> pathlib.Path:
@@ -423,6 +505,7 @@ def main() -> int:
         sys.modules["run_task"] = rt
         spec.loader.exec_module(rt)
         rt.ROOT = mono
+        parallel_run(tmp, rt)
         st = rt.role_settings(mono, roles, "backend-python", "T1")
         if st:
             deny = st["sandbox"]["filesystem"]["denyWrite"]

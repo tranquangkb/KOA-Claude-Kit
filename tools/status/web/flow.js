@@ -272,7 +272,7 @@ const FLOW = (() => {
       let g;
       if (n.tag.includes("Gateway")) {
         g = s("g", { class: cls }, s("path", { d: `M${cx} ${b.y}L${b.x + b.width} ${cy}L${cx} ${b.y + b.height}L${b.x} ${cy}z` }),
-          s("text", { x: cx, y: cy + 5, class: "mark", "text-anchor": "middle" }, st === "failed" ? "✕" : st === "done" ? "✓" : "×"),
+          s("text", { x: cx, y: cy + 5, class: "mark", "text-anchor": "middle" }, n.tag === "parallelGateway" ? "+" : st === "failed" ? "✕" : st === "done" ? "✓" : "×"),
           s("text", { x: cx, y: b.y + b.height + 14, class: "t2", "text-anchor": "middle" }, cut(n.name, 22)));
       } else if (n.tag.includes("Event")) {
         g = s("g", { class: cls }, s("circle", { cx, cy, r: b.width / 2 }),

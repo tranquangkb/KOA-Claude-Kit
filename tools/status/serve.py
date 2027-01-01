@@ -15,6 +15,7 @@ works without a server.
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
 import html
@@ -408,8 +409,37 @@ def delivery():
 def workflow_info(path: pathlib.Path) -> dict:
     df = delivery()
     problems, model = df.check(path, ROOT)
-    plan = df.plan(path) if model and not problems else None
-    return {"version": df.version(path), "problems": problems, "model": model, "plan": plan}
+    plan = df.plan(path, ROOT) if model and not problems else None
+    return {"version": df.version(path), "problems": problems, "model": model, "plan": plan,
+            "estimate": estimate(plan) if plan else None}
+
+
+def estimate(plan: dict) -> dict:
+    """What one run of the workflow costs, from the agent runs already in state/effort.csv: the average tokens and
+    USD of each role, summed over the agent sessions the workflow starts (repair rounds not counted)."""
+    rows = []
+    f = ROOT / "state/effort.csv"
+    if f.is_file():
+        with open(f, encoding="utf-8") as fh:
+            for r in csv.reader(fh):
+                try:
+                    rows.append((r[2], float(r[4] or 0) + float(r[5] or 0), float(r[6] or 0), max(1, int(float(r[3] or 1)))))
+                except (IndexError, ValueError):
+                    continue  # the header, or a row with no numbers
+    st = plan.get("stages") or {}
+    writers = [a["role"] for b in st.get("build", []) for a in ([b] if b["kind"] == "agent" else [x for br in b["branches"] for x in br])]
+    roles = writers + [r["role"] for r in st.get("review", [])]
+    at_once = max([len(b["branches"]) for b in st.get("build", []) if b["kind"] == "parallel"] or [1])
+    avg = {}
+    for role in set(roles):
+        mine = [(t, u, n) for rl, t, u, n in rows if rl == role]  # a row can sum several runs (its runs column)
+        runs = sum(n for _, _, n in mine)
+        if runs:
+            avg[role] = (sum(t for t, _, _ in mine) / runs, sum(u for _, u, _ in mine) / runs, runs)
+    known = [r for r in roles if r in avg]
+    return {"sessions": len(roles), "writers": len(writers), "at_once": at_once,
+            "tokens": round(sum(avg[r][0] for r in known)), "usd": round(sum(avg[r][1] for r in known), 2),
+            "runs": sum(avg[r][2] for r in set(known)), "no_history": sorted(set(roles) - set(avg))}
 
 
 def approvals_table() -> list[list[str]]:
@@ -491,7 +521,7 @@ ROUTES = [
     (re.compile(r"^/api/ci/job/(\d{1,20})$"), lambda m: ci_log(int(m.group(1)))),
     (re.compile(r"^/api/workflow/current$"), lambda m: workflow_current()),
     (re.compile(r"^/api/workflow/task/(T\d{3,}|adhoc)$"), lambda m: workflow_for_task(m.group(1))),
-    (re.compile(r"^/api/workflow/template/(standard|docs-only|bugfix|hotfix)$"), lambda m: workflow_template(m.group(1))),
+    (re.compile(r"^/api/workflow/template/(standard|parallel|docs-only|bugfix|hotfix)$"), lambda m: workflow_template(m.group(1))),
     (re.compile(r"^/api/output/(T\d{3,}|adhoc)/(\d{8}-\d{6}|none)/([\w%.{}:/-]{1,300})$"),
      lambda m: output_file(m.group(1), m.group(2), m.group(3))),
 ]
@@ -537,7 +567,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path == "/workflow.bpmn" and (ROOT / ".claude/delivery/WORKFLOW.bpmn").is_file():
             return self.send(200, (ROOT / ".claude/delivery/WORKFLOW.bpmn").read_bytes(), "application/xml",
                              {"Content-Disposition": 'attachment; filename="WORKFLOW.bpmn"'})
-        m = re.match(r"^/workflow/template/(standard|docs-only|bugfix|hotfix)\.bpmn$", url.path)
+        m = re.match(r"^/workflow/template/(standard|parallel|docs-only|bugfix|hotfix)\.bpmn$", url.path)
         if m:
             return self.send(200, delivery().template(m.group(1), ROOT).encode("utf-8"), "application/xml",
                              {"Content-Disposition": f'attachment; filename="{m.group(1)}.bpmn"'})

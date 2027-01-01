@@ -200,8 +200,9 @@
       <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5">
         <di:waypoint x="890" y="105" />
         <di:waypoint x="890" y="254" />
-        <di:waypoint x="380" y="254" />
-        <di:waypoint x="380" y="240" />
+        <di:waypoint x="304" y="254" />
+        <di:waypoint x="304" y="212" />
+        <di:waypoint x="320" y="212" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6">
         <di:waypoint x="915" y="80" />
@@ -222,8 +223,9 @@
       <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9">
         <di:waypoint x="1400" y="585" />
         <di:waypoint x="1400" y="599" />
-        <di:waypoint x="380" y="599" />
-        <di:waypoint x="380" y="240" />
+        <di:waypoint x="304" y="599" />
+        <di:waypoint x="304" y="212" />
+        <di:waypoint x="320" y="212" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10">
         <di:waypoint x="1425" y="560" />

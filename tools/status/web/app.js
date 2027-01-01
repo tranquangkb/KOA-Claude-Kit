@@ -550,6 +550,29 @@ function openShape(n, model, t, ci) {
     n.prefix === "approve" ? `${(t.row || {}).reason || ""}` : ""].filter(Boolean).join("\n") });
 }
 
+// What the orchestrator does with a workflow file, in order, and what one run costs going by past runs.
+function runsPanel(plan, est) {
+  const st = plan.stages || {};
+  const who = (a) => `${a.role}${a.label ? ": " + a.label : ""}${a.scope && a.scope.length ? " (files " + a.scope.join(", ") + ")" : ""}`;
+  const items = [];
+  for (const b of st.build || []) {
+    if (b.kind === "agent") items.push(h("li", {}, h("b", {}, "Agent "), who(b)));
+    else items.push(h("li", {}, h("b", {}, `${b.branches.length} branches at the same time`), " (each its own worktree and branch, joined before the gates; a conflict stops the task):",
+      h("ul", {}, b.branches.map((br, i) => h("li", {}, `Branch ${i + 1}: ` + br.map(who).join(", then "))))));
+  }
+  if ((st.gates || []).length) items.push(h("li", {}, h("b", {}, "Gates "), st.gates.join(", "), ". A failed gate goes back to ",
+    [...new Set(Object.values(st.repair || {}).map((a) => a.role))].join(", ") || "the first agent", ", at most 3 rounds."));
+  items.push(h("li", {}, h("b", {}, "Review "), (st.review || []).length ? st.review.map((a) => a.role).join(", ")
+    : "none drawn (the reviewer still runs when the brief requires GT-REVIEW)"));
+  if ((st.ci || []).length) items.push(h("li", {}, h("b", {}, "CI "), "runs on GitHub when the branch is pushed; the orchestrator does not wait for it."));
+  if ((st.approvals || []).length) items.push(h("li", {}, h("b", {}, "Approval "), `${st.approvals.join(", ")}: the task waits before the merge.`));
+  const cost = !est ? null : est.runs
+    ? `One run starts ${est.sessions} agent sessions (${est.at_once > 1 ? "up to " + est.at_once + " at once" : "one at a time"}). Going by ${est.runs} past runs in state/effort.csv: about ${est.tokens.toLocaleString()} tokens and ${est.usd.toFixed(2)} USD, before repair rounds (each adds a session of the agent that repairs).${est.no_history.length ? " No history yet for " + est.no_history.join(", ") + "." : ""}`
+    : `One run starts ${est.sessions} agent sessions (${est.at_once > 1 ? "up to " + est.at_once + " at once" : "one at a time"}). No past runs in state/effort.csv yet to estimate tokens.`;
+  return h("div", { class: "panel" }, h("h2", {}, "What the orchestrator runs"), h("ol", { class: "runs" }, items),
+    cost ? h("p", { class: "muted" }, cost) : null);
+}
+
 async function workflowView(name) {
   const w = name ? await api("workflow/template/" + name) : await api("workflow/current");
   document.getElementById("title").textContent = name ? `Template: ${name}` : "Delivery workflow";
@@ -563,7 +586,8 @@ async function workflowView(name) {
           : [h("p", {}, `Version ${r.version}. The approver makes it the workflow for new tasks with:`),
             h("code", { class: "cmd" }, `python3 tools/delivery/delivery_flow.py import ${fileName} --by "<your name>"`),
             h("p", { class: "muted" }, "Claude cannot run this: the hook blocks it. Tasks already running keep their version.")]),
-      r.model ? FLOW.bpmn(r.model, { base: "plain", marks, onNode: (n) => FLOW.open({ label: n.name, title: n.name }) }, `Checked: ${fileName}`, "wf:check") : null);
+      r.model ? FLOW.bpmn(r.model, { base: "plain", marks, onNode: (n) => FLOW.open({ label: n.name, title: n.name }) }, `Checked: ${fileName}`, "wf:check") : null,
+      r.plan ? runsPanel(r.plan, r.estimate) : null);
     FLOW.settle(result);
   };
   const file = h("input", { type: "file", id: "wf-file", accept: ".bpmn,.xml", onchange: async (e) => {
@@ -596,6 +620,7 @@ async function workflowView(name) {
     } }, name ? `Template ${name} · built from this project's roles and gates` : `Version ${w.version}`, name ? "wf:t:" + name : "wf:current"));
     if (w.problems.length) out.push(h("div", { class: "panel" }, h("h2", {}, `${w.problems.length} problem(s)`),
       h("ul", { class: "rows problems" }, w.problems.map((p) => h("li", {}, p.text)))));
+    if (w.plan) out.push(runsPanel(w.plan, w.estimate));
   }
   out.push(h("div", { class: "panel" }, h("h2", {}, name ? "Use this template" : "Change the workflow"),
     h("p", {}, "Draw it in bpmn.io or Camunda Modeler, then check the file here. Only the approver can make it the workflow, at a terminal."),
@@ -675,7 +700,7 @@ const ROUTES = [
   [/^agents$/, () => ["Agents", agentsView()]],
   [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
   [/^workflow$/, () => ["Delivery workflow", workflowView(null)]],
-  [/^workflow\/template\/(standard|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
+  [/^workflow\/template\/(standard|parallel|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
   [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
 ];
 

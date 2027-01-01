@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import getpass
 import hashlib
 import json
 import pathlib
@@ -65,6 +64,7 @@ FAIL_WORDS = re.compile(r"\b(fail|failed|no|rejected|reject|repair|error)\b", re
 NAME = re.compile(r"^(agent|gate|ci|approve|step):([\w.-]+)\s+(.+)$")
 TEMPLATES = {
     "standard": "the Kit's usual path: coder, build, clean and security gates, review, CI, approval",
+    "parallel": "coder and tester at the same time, each in its own branch and files, joined before the gates",
     "docs-only": "documents only: writer, knowledge and commit gates, review, approval",
     "bugfix": "a failing test first, then the fix, build gate, review, CI",
     "hotfix": "a quick fix with two approvals: before the merge and after CI",
@@ -86,7 +86,29 @@ def roles(root: pathlib.Path) -> dict:
     humans = data.get("humans") or {}
     people = list(dict.fromkeys([k for k in humans if k != "merger"]
                                 + [v for k, v in humans.items() if k != "merger" and isinstance(v, str)]))
-    return {"agents": [a.get("name", "") for a in data.get("agents", [])], "people": people or ["approver"]}
+    agents = data.get("agents", [])
+    return {"agents": [a.get("name", "") for a in agents], "people": people or ["approver"],
+            "read_only": [a.get("name", "") for a in agents if a.get("read_only")],
+            "write": {a.get("name", ""): list(a.get("write") or []) for a in agents}}
+
+
+ORCH_GATES = ("GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN")  # the orchestrator's own gates (tools/orchestrator/run_task.py)
+
+
+def run_gate_names(root: pathlib.Path) -> list[str]:
+    """The gates gates/run_gates.sh has a command for."""
+    f = root / "gates/run_gates.sh"
+    return re.findall(r"^if selected (GT-[A-Z0-9-]+)", f.read_text(encoding="utf-8"), re.M) if f.is_file() else []
+
+
+def ci_jobs(root: pathlib.Path) -> list[str] | None:
+    """Job ids of .github/workflows/ci.yml; None when the project has no CI workflow."""
+    f = root / ".github/workflows/ci.yml"
+    if not f.is_file():
+        return None
+    text = f.read_text(encoding="utf-8")
+    body = text.split("\njobs:", 1)[1] if "\njobs:" in text else ""
+    return re.findall(r"^  ([\w-]+):\s*$", body, re.M)
 
 
 def gates(root: pathlib.Path) -> dict[str, list[str]]:
@@ -180,6 +202,7 @@ def model(path: pathlib.Path) -> dict:
                     out["assoc"].append({"id": a.get("id", ""), "from": cid, "to": (a.findtext(q("targetRef")) or "").strip()})
                 out["nodes"][cid] = {"id": cid, "tag": tag, "name": child.get("name", ""), "parent": parent,
                                      "approval": str(child.get(f"{{{KOA_NS}}}approval", "")).lower() == "true",
+                                     "scope": [x.strip() for x in str(child.get(f"{{{KOA_NS}}}scope", "")).split(",") if x.strip()],
                                      "outputs": [o for o in outs if o], "bounds": bounds.get(cid), "lane": ""}
                 if tag == "subProcess":
                     read_container(child, cid)
@@ -214,7 +237,7 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
     if any(p["code"] == "B01" for p in probs):
         return probs, None
     m = model(path)
-    rl, gl = roles(root), gates(root)
+    rl, gl, rg, jobs = roles(root), gates(root), run_gate_names(root), ci_jobs(root)
     lanes_ok = set(rl["agents"]) | set(rl["people"]) | set(BUILT_IN_LANES)
     flows = m["flows"]
 
@@ -239,6 +262,10 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
                 if cmds and n["ref"] not in known and not any(n["ref"] in c for c in cmds):
                     add("K08", nid, f"step:{n['ref']} is not a command of {inside['ref']} in gates/gates.yaml "
                         f"(its commands run: {', '.join(sorted(known))})")
+            if inside.get("prefix") == "ci" and jobs is not None and n["ref"] not in jobs:
+                add("K05", nid, f"step:{n['ref']} is not a job of .github/workflows/ci.yml (jobs: {', '.join(jobs)}). "
+                    "The workflow never edits ci.yml: a new job comes from cpk_init (roles.yaml and the stack library), "
+                    "a protected change the approver merges first")
             paths = [m["data"].get(o, {}).get("name", "") for o in n["outputs"]]
             if not paths:
                 add("K09", nid, "a step needs an output file: join a data object named with its path")
@@ -255,12 +282,25 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
             elif n["lane"] and n["lane"] != n["ref"]:
                 add("K03", nid, f"agent:{n['ref']} sits in the lane '{n['lane']}'; move it to the lane '{n['ref']}'")
         if n["prefix"] == "gate":
-            if n["ref"] not in gl:
-                add("K04", nid, f"gate {n['ref']} is not in gates/gates.yaml ({', '.join(gl) or 'no gates'})")
+            if n["ref"] in ORCH_GATES:
+                add("K04", nid, f"{n['ref']} is the orchestrator's own gate, not a gate:: draw "
+                    + {"GT-REVIEW": "an agent:reviewer step", "GT-HUMAN": "an approve:<person> step",
+                       "GT-IN": "nothing (the task brief is checked before the first step)",
+                       "GT-SCOPE": "nothing (it runs after the agents)"}[n["ref"]])
+            elif n["ref"] not in gl:
+                add("K04", nid, f"gate {n['ref']} is not in gates/gates.yaml ({', '.join(g for g in gl if g not in ORCH_GATES) or 'no gates'}). "
+                    "A new gate is defined first in gates/gates.yaml and gates/run_gates.sh with its command "
+                    "(protected paths: the approver changes them in a pull request with the protected-change-approved "
+                    "label), then the workflow can use it")
+            elif n["ref"] not in rg:
+                add("K04", nid, f"gate {n['ref']} has no command in gates/run_gates.sh, so nothing would run; add the "
+                    "command there first (a protected change, like gates.yaml)")
             if n["tag"] != "subProcess":
                 add("K04", nid, "a gate must be a sub-process, so the page can open its steps")
         if n["prefix"] == "ci" and n["tag"] != "subProcess":
             add("K05", nid, "CI must be a sub-process, so the page can open its steps")
+        if n["prefix"] == "ci" and jobs is None:
+            add("K05", nid, "the project has no .github/workflows/ci.yml, so there is no CI to show")
         if n["prefix"] == "approve":
             if not n["approval"]:
                 add("K06", nid, 'an approval step needs koa:approval="true" (xmlns:koa="urn:koa:workflow:1")')
@@ -273,13 +313,174 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
             if not gw or not any(PASS_WORDS.search(x) for x in names) or not any(FAIL_WORDS.search(x) for x in names):
                 add("K07", nid, "needs a gateway right after it with a pass path and a fail path "
                     "(name the flows e.g. passed / failed)")
+    _, more = stages(m, rl)
+    probs += more
     return probs, m
+
+
+# ---------- what the orchestrator runs (K10, K11) ----------
+
+
+def _lit(glob: str) -> str:
+    """The part of a glob before its first wildcard: two scopes overlap when one of these starts the other."""
+    return re.split(r"[*?\[]", glob, maxsplit=1)[0]
+
+
+def scopes_overlap(a: list[str], b: list[str]) -> list[tuple[str, str]]:
+    return [(x, y) for x in a for y in b if _lit(x).startswith(_lit(y)) or _lit(y).startswith(_lit(x))]
+
+
+def stages(m: dict, rl: dict) -> tuple[dict, list[dict]]:
+    """Walk the pass path from the start event and return what the orchestrator runs, in order:
+    build (writing agents, one after another, or one parallel split and join), gates, review (read-only agents),
+    ci and approvals; plus the agent a failed gate sends the work back to. Anything else is a K10 problem, so a
+    drawing never promises a step that does not run."""
+    nodes, flows = m["nodes"], m["flows"]
+    probs: list[dict] = []
+
+    def add(code: str, el: str, text: str) -> None:
+        probs.append({"code": code, "element": el, "text": f"{code} {el}: {text}"})
+
+    def outs(nid: str) -> list[dict]:
+        return [f for f in flows.values() if f["source"] == nid and not f["parent"]]
+
+    def agent(n: dict) -> dict:
+        return {"id": n["id"], "role": n["ref"], "label": n["label"], "scope": n.get("scope", [])}
+
+    res: dict = {"build": [], "gates": [], "review": [], "ci": [], "approvals": [], "repair": {}}
+    writers: dict[str, dict] = {}
+    start = [n for n in nodes.values() if n["tag"] == "startEvent" and not n["parent"]]
+    if not start:
+        return res, probs
+    phase, prev, cur, seen = "build", None, start[0]["id"], set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        n = nodes.get(cur)
+        if n is None:
+            break
+        tag, nxt = n["tag"], None
+        fl = outs(cur)
+        if tag == "endEvent":
+            break
+        if tag == "parallelGateway":
+            if phase != "build":
+                add("K10", cur, "a parallel split is only for the writing agents, before the first gate")
+            branches, joins = [], set()
+            for f in fl:
+                br, t, guard = [], f["target"], 0
+                while t in nodes and nodes[t]["tag"] != "parallelGateway" and guard < 50:
+                    b = nodes[t]
+                    guard += 1
+                    seen.add(t)
+                    if b["prefix"] == "agent" and b["ref"] not in rl.get("read_only", []):
+                        br.append(agent(b))
+                        writers[t] = br[-1]
+                    else:
+                        add("K10", t, f"'{b['name']}' is inside a parallel branch: a branch holds only agent: steps of "
+                            "roles that write (gates, CI, reviews and approvals come after the join)")
+                    nx = outs(t)
+                    if len(nx) != 1:
+                        add("K10", t, "a step in a parallel branch has exactly one way out")
+                        break
+                    t = nx[0]["target"]
+                joins.add(t)
+                if not br:
+                    add("K10", cur, "each branch of a parallel split needs at least one agent step")
+                branches.append(br)
+            if len(fl) < 2:
+                add("K10", cur, "a parallel split needs two branches or more")
+            if len(joins) != 1 or not all(nodes.get(j, {}).get("tag") == "parallelGateway" for j in joins):
+                add("K10", cur, "all branches of a parallel split end at one parallel join")
+            join = next(iter(joins)) if joins else None
+            seen.add(join)
+            names = [a for br in branches for a in br]
+            for i, a in enumerate(names):
+                if not a["scope"]:
+                    add("K11", a["id"], f"agent:{a['role']} runs in a parallel branch and needs koa:scope, the files it "
+                        'may change (e.g. koa:scope="src/export/**"), so branches never edit the same file')
+                allowed = rl.get("write", {}).get(a["role"], [])
+                for g in a["scope"]:
+                    if allowed and not any(_lit(g).startswith(_lit(w)) for w in allowed):
+                        add("K11", a["id"], f"scope {g} is outside what {a['role']} may write in roles.yaml ({', '.join(allowed)})")
+            for i, br in enumerate(branches):
+                for other in branches[i + 1:]:
+                    for a in br:
+                        for o in other:
+                            hit = scopes_overlap(a["scope"], o["scope"])
+                            if hit:
+                                add("K11", a["id"], f"koa:scope {hit[0][0]} of '{a['label']}' overlaps {hit[0][1]} of "
+                                    f"'{o['label']}' in another branch: parallel branches change different files")
+            res["build"].append({"kind": "parallel", "id": cur, "branches": branches})
+            jo = outs(join) if join else []
+            nxt = jo[0]["target"] if len(jo) == 1 else None
+            if join and len(jo) != 1:
+                add("K10", join, "a parallel join has exactly one way out")
+        elif tag == "exclusiveGateway":
+            before = nodes.get(prev or "", {})
+            if before.get("prefix") not in ("gate", "ci", "approve"):
+                add("K10", cur, "a decision only follows a gate, CI or an approval: the orchestrator decides nothing else")
+            ok_f = [f for f in fl if PASS_WORDS.search(f["name"] or "") and not FAIL_WORDS.search(f["name"] or "")]
+            bad_f = [f for f in fl if f not in ok_f]
+            if before.get("prefix") == "gate":
+                for f in bad_f:
+                    t = f["target"]
+                    if nodes.get(t, {}).get("tag") == "parallelGateway":
+                        add("K10", f["id"], "a failed gate goes back to one agent, not to a parallel split: the "
+                            "repair happens after the join, in the task's own branch")
+                    elif t not in writers:
+                        add("K10", f["id"], f"a failed gate goes back to an agent that writes, drawn before the gates "
+                            f"(not '{nodes.get(t, {}).get('name', t)}')")
+                    else:
+                        res["repair"][before["ref"]] = writers[t]
+            nxt = ok_f[0]["target"] if ok_f else None
+        elif tag in koa_bpmn.ACTIVITIES and n["prefix"] == "agent":
+            if n["ref"] in rl.get("read_only", []):
+                if phase == "build" and not res["gates"] and res["build"]:
+                    pass  # a review with no gate drawn still comes after the writers
+                res["review"].append(agent(n))
+                phase = "after"
+            else:
+                if phase != "build":
+                    add("K10", cur, f"agent:{n['ref']} writes files; the orchestrator runs the writing agents before "
+                        "the first gate, not after gates, reviews or approvals")
+                res["build"].append({"kind": "agent", **agent(n)})
+                writers[cur] = agent(n)
+        elif tag in koa_bpmn.ACTIVITIES and n["prefix"] == "gate":
+            if phase == "after":
+                add("K10", cur, "gates come right after the writing agents, before reviews, CI and approvals")
+            phase = "gates"
+            res["gates"].append(n["ref"])
+        elif tag in koa_bpmn.ACTIVITIES and n["prefix"] == "ci":
+            if not res["gates"]:
+                add("K10", cur, "CI runs on the pushed branch, after the gates on this machine")
+            phase = "after"
+            res["ci"].append(n["ref"])
+        elif tag in koa_bpmn.ACTIVITIES and n["prefix"] == "approve":
+            if not res["gates"]:
+                add("K10", cur, "an approval comes after the gates: the orchestrator asks for it before the merge")
+            phase = "after"
+            res["approvals"].append(n["ref"])
+        elif tag in koa_bpmn.ACTIVITIES or tag == "startEvent":
+            pass  # K02 already names a step without a prefix
+        else:
+            add("K10", cur, f"{tag} is not something the orchestrator runs (it runs agents, gates, CI, approvals, "
+                "a decision after each of those, and one parallel split and join)")
+        if nxt is None and tag not in ("parallelGateway", "exclusiveGateway"):
+            if len(fl) != 1:
+                add("K10", cur, "a step has exactly one way out; decisions are gateways after a gate, CI or approval")
+            nxt = fl[0]["target"] if fl else None
+        prev, cur = cur, nxt
+    if sum(1 for b in res["build"] if b["kind"] == "parallel") > 1:
+        add("K10", "", "one parallel split per workflow")
+    if not any(b["kind"] == "agent" or b.get("branches") for b in res["build"]):
+        add("K10", "", "the workflow needs at least one agent that writes (e.g. agent:coder) before the gates")
+    return res, probs
 
 
 # ---------- the plan the orchestrator follows ----------
 
 
-def plan(path: pathlib.Path) -> dict:
+def plan(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> dict:
     wf = koa_bpmn.Workflow(path)
     m = model(path)
     order = [n for n in wf.order if n in m["nodes"]]
@@ -289,7 +490,8 @@ def plan(path: pathlib.Path) -> dict:
                          "outputs": [m["data"][o]["name"] for o in c["outputs"] if o in m["data"]]}
                         for c in m["nodes"].values() if c["parent"] == n and c["prefix"] == "step"]}
              for n in order if m["nodes"][n]["prefix"]]
-    return {"version": version(path), "agents": [s["ref"] for s in steps if s["prefix"] == "agent"],
+    st, _ = stages(m, roles(root))
+    return {"version": version(path), "stages": st, "agents": [s["ref"] for s in steps if s["prefix"] == "agent"],
             "gates": [s["ref"] for s in steps if s["prefix"] == "gate"],
             "ci": [s["ref"] for s in steps if s["prefix"] == "ci"],
             "approvals": [s["ref"] for s in steps if s["prefix"] == "approve"], "steps": steps}
@@ -310,6 +512,13 @@ def template(name: str, root: pathlib.Path = pathlib.Path(".")) -> str:
     if name == "standard":
         seq = [("agent", coder, "Write the change")] + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-BUILD", "GT-CLEAN", "GT-SEC")] \
             + [("agent", reviewer, "Review the change"), ("ci", "CI", "Run the pipeline"), ("approve", person, "Approve the merge")]
+    elif name == "parallel":
+        cw = [g for g in rl["write"].get(coder, []) if not any(scopes_overlap([g], [t]) for t in rl["write"].get(tester, []))]
+        tw = [g for g in rl["write"].get(tester, []) if not any(scopes_overlap([g], [c]) for c in cw)]
+        both = [("agent", coder, "Write the change", ", ".join(cw[:2]) or "src/**"),
+                ("agent", tester, "Write the tests", ", ".join(tw[:1]) or "tests/**")]
+        seq = [("parallel", both, "")] + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-BUILD", "GT-CLEAN", "GT-SEC")] \
+            + [("agent", reviewer, "Review the change"), ("ci", "CI", "Run the pipeline"), ("approve", person, "Approve the merge")]
     elif name == "docs-only":
         seq = [("agent", coder, "Write the documents")] + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-KB", "GT-COMMIT")] \
             + [("agent", reviewer, "Review the documents"), ("approve", person, "Approve the documents")]
@@ -329,9 +538,9 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
     lane_of = {"agent": None, "gate": "orchestrator", "ci": "ci", "approve": person}
     lanes: list[str] = []
     for p, ref, _ in seq:
-        ln = ref if p == "agent" else lane_of[p]
-        if ln not in lanes:
-            lanes.append(ln)
+        for ln in ([b[1] for b in ref] if p == "parallel" else [ref if p == "agent" else lane_of[p]]):
+            if ln not in lanes:
+                lanes.append(ln)
     lanes = ["orchestrator"] + [x for x in lanes if x != "orchestrator"]
     LW, LH, COL, X0 = 30, 120, 170, 80
     nodes, flows, data, subs = [], [], [], []
@@ -350,6 +559,24 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
     first_agent = None
     pending = ""
     for i, (p, ref, label) in enumerate(seq, 1):
+        if p == "parallel":  # split, one branch per agent (its own lane and files), join
+            fork = node("parallelGateway", f"Gateway_split_{i}", "Split the work", "orchestrator")
+            flow(prev, fork, pending)
+            pending, c0, ids, used = "", col, [], {}
+            for k, (_, role, lab, scope) in enumerate(ref, 1):
+                c = c0 + used.get(role, 0)
+                used[role] = used.get(role, 0) + 1
+                nid = f"Activity_agent_{i}_{k}"
+                nodes.append({"kind": "task", "id": nid, "name": f"agent:{role} {lab}", "lane": role, "col": c, "scope": scope})
+                flow(fork, nid)
+                ids.append(nid)
+                if first_agent is None:
+                    first_agent = nid
+            col = c0 + max(used.values())
+            prev = node("parallelGateway", f"Gateway_join_{i}", "Join the work", "orchestrator")
+            for nid in ids:
+                flow(nid, prev)
+            continue
         lane = ref if p == "agent" else lane_of[p]
         tag = "subProcess" if p in ("gate", "ci") else ("userTask" if p == "approve" else "task")
         nid = node(tag, f"Activity_{p}_{i}", f"{p}:{ref} {label}", lane, approval=(p == "approve"))
@@ -389,7 +616,7 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
 
     x = lambda c: X0 + LW + 40 + c * COL  # noqa: E731
     ly = {ln: 20 + k * LH for k, ln in enumerate(lanes)}
-    size = {"startEvent": (36, 36), "endEvent": (36, 36), "exclusiveGateway": (50, 50), "task": (120, 80),
+    size = {"startEvent": (36, 36), "endEvent": (36, 36), "exclusiveGateway": (50, 50), "parallelGateway": (50, 50), "task": (120, 80),
             "userTask": (120, 80), "subProcess": (120, 80)}
     for n in nodes:
         w, h = size[n["kind"]]
@@ -416,6 +643,8 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
         attrs = {"id": n["id"], "name": n["name"]}
         if n.get("approval"):
             attrs[f"{{{KOA_NS}}}approval"] = "true"
+        if n.get("scope"):
+            attrs[f"{{{KOA_NS}}}scope"] = n["scope"]
         el = ET.SubElement(proc, q(n["kind"]), attrs)
         for f in flows:
             if f["target"] == n["id"]:
@@ -462,9 +691,10 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
         a, b = byid[f["source"]]["b"], byid[f["target"]]["b"]
         ax, ay = a[0] + a[2], a[1] + a[3] / 2
         bx, by = b[0], b[1] + b[3] / 2
-        if bx <= ax:  # a loop back: go under the shapes
+        if bx <= ax:  # a loop back: under the shapes, then up beside the target's column into its left side
             low = max(a[1] + a[3], b[1] + b[3]) + 14
-            pts = [(a[0] + a[2] / 2, a[1] + a[3]), (a[0] + a[2] / 2, low), (b[0] + b[2] / 2, low), (b[0] + b[2] / 2, b[1] + b[3])]
+            pts = [(a[0] + a[2] / 2, a[1] + a[3]), (a[0] + a[2] / 2, low), (b[0] - 16, low), (b[0] - 16, b[1] + b[3] / 2 + 12),
+                   (b[0], b[1] + b[3] / 2 + 12)]
         elif abs(ay - by) < 1:
             pts = [(ax, ay), (bx, by)]
         else:
