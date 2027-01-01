@@ -124,7 +124,8 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
            "the agent page sums up a run (result, tests, steps) from the log and its transcript, without a model")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
-           and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200,
+           and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200
+           and get("/flow.js")[0] == 200,
            "the progress page serves the task board, a task's history and a sub-agent's output")
         ok(get("/api/board", host="evil.example")[0] == 403 and get("/api/board", method="POST")[0] == 405
            and get("/api/agent/T001/..%2F..%2Fsecrets.json")[0] == 404 and get("/api/task/../../etc")[0] == 404,

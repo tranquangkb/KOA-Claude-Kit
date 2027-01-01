@@ -108,7 +108,7 @@ footer { margin-top:auto; padding-top:20px; display:flex; flex-wrap:wrap; gap:4p
 .good { color:var(--good) } .bad { color:var(--bad) } .warn { color:var(--warn) } .idle { color:var(--idle) }
 .dot { width:8px; height:8px; border-radius:50%; background:var(--warn); display:inline-block; animation:pulse 1.2s infinite }
 @keyframes pulse { 50% { opacity:.25 } }
-@media (prefers-reduced-motion: reduce) { .dot { animation:none } #menu { transition:none } }
+@media (prefers-reduced-motion: reduce) { .dot, .bpmn .node.running rect, .bpmn .node.running path, .bpmn .node.running circle { animation:none } #menu { transition:none } }
 
 /* ---------- detail pages ---------- */
 .panel { background:var(--panel); border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:var(--shadow) }
@@ -158,6 +158,38 @@ pre { background:var(--rail); color:#d9dee3; border-radius:12px; padding:12px 14
 details.raw { background:var(--panel); border-radius:14px; padding:10px 14px; margin-bottom:12px; box-shadow:var(--shadow) }
 details.raw summary { cursor:pointer; font-weight:650; min-height:28px; display:flex; align-items:center }
 details.raw pre { margin:10px 0 2px }
+
+/* ---------- BPMN workflow diagram ---------- */
+.flowwrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:10px; border:1px solid var(--line) }
+svg.bpmn { display:block; width:auto; height:auto; max-width:none; font-family:inherit; stroke:none; fill:none;
+  stroke-linecap:butt }
+.bpmn text { stroke:none }
+.bpmn .lane { fill:var(--panel) } .bpmn .lane.alt { fill:var(--soft) }
+.bpmn .lane-name { fill:var(--muted); font-size:13px; font-weight:600 }
+.bpmn .lane-line { stroke:var(--line); stroke-width:1 }
+.bpmn .flow { fill:none; stroke:var(--muted); stroke-width:1.6 }
+.bpmn .flow.no { stroke:var(--bad) } .bpmn .flow.todo { stroke-dasharray:5 4; opacity:.7 }
+.bpmn .arrow { fill:var(--muted); stroke:none }
+.bpmn .flow-label { fill:var(--muted); font-size:12px } .bpmn .flow-label.no { fill:var(--bad); font-weight:600 }
+.bpmn .node rect, .bpmn .node path, .bpmn .node circle { stroke-width:2; fill:var(--idle-bg); stroke:var(--idle) }
+.bpmn .node.end circle { stroke-width:4 }
+.bpmn .node.done rect, .bpmn .node.done path, .bpmn .node.done circle { fill:var(--good-bg); stroke:var(--good) }
+.bpmn .node.failed rect, .bpmn .node.failed path, .bpmn .node.failed circle { fill:var(--bad-bg); stroke:var(--bad) }
+.bpmn .node.running rect, .bpmn .node.running path, .bpmn .node.running circle { fill:var(--warn-bg); stroke:var(--warn);
+  animation:pulse 1.4s infinite }
+.bpmn .node.todo rect, .bpmn .node.todo path, .bpmn .node.todo circle { fill:var(--panel); stroke-dasharray:5 4 }
+.bpmn .t1 { fill:var(--ink); font-size:13px; font-weight:650 }
+.bpmn .t2 { fill:var(--muted); font-size:12px }
+.bpmn .mark { font-size:15px; font-weight:700; fill:var(--ink) }
+.bpmn .node.failed .mark { fill:var(--bad) } .bpmn .node.done .mark { fill:var(--good) }
+.bpmn a.node-link { cursor:pointer } .bpmn a.node-link:hover rect, .bpmn a.node-link:focus rect { stroke:var(--accent); stroke-width:3 }
+.legend { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin-top:8px; font-size:13px }
+.legend .lg { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px;
+  border:2px solid var(--idle); background:var(--idle-bg) }
+.legend .lg.done { border-color:var(--good); background:var(--good-bg) }
+.legend .lg.running { border-color:var(--warn); background:var(--warn-bg) }
+.legend .lg.failed { border-color:var(--bad); background:var(--bad-bg) }
+.legend .lg.todo { border-style:dashed; background:var(--panel) }
 
 /* ---------- narrower screens ---------- */
 @media (max-width:1000px) { .board { grid-template-columns:repeat(2,minmax(0,1fr)) } }

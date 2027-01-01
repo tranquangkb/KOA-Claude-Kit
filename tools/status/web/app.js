@@ -34,7 +34,16 @@ const TONE = { PASS: "good", FAIL: "bad", NOT_RUN: "idle", STALE: "warn", succes
   cancelled: "idle", skipped: "idle", done: "good", failed: "bad", running: "warn", in_progress: "warn", queued: "warn",
   waiting: "warn", pending: "warn" };
 const chip = (text, tone) => h("span", { class: "chip " + (tone || TONE[text] || "idle") }, text);
-const when = (s) => (s || "").replace("T", " ").slice(0, 16);
+const when = (s) => {  // times with a zone (GitHub's "Z", the logs' "+07:00") are shown in this device's time
+  if (/(Z|[+-]\d\d:\d\d)$/.test(s || "")) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      const p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+  }
+  return (s || "").replace("T", " ").slice(0, 16);
+};
 const q = () => search.value.trim().toLowerCase();
 const matches = (...parts) => !q() || parts.join(" ").toLowerCase().includes(q());
 const empty = (text) => h("div", { class: "empty" }, text);
@@ -97,8 +106,12 @@ async function taskView(id) {
     h("span", { class: "when" }, g.stamp), g.log ? link(`#/task/${id}/gate/${g.log}`, "log") : h("span", { class: "muted" }, "no log"),
     h("span", {}, g.results.map((x) => h("span", { class: "g " + (TONE[x.result] || "idle"), title: x.note }, `${x.gate.slice(3)} ${x.result === "PASS" ? "" : x.result}`)))));
   const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
-  api("ci/" + id).then((c) => ci.replaceChildren(...ciRows(c))).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
-  return [now, h("div", { class: "grid2" },
+  const flow = h("div", {}, FLOW.draw(FLOW.task(t, null), "Workflow"));
+  api("ci/" + id).then((c) => {
+    ci.replaceChildren(...ciRows(c));
+    if (c.runs && c.runs.length) flow.replaceChildren(FLOW.draw(FLOW.task(t, c), "Workflow"));
+  }).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
+  return [now, flow, h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
     h("div", {},
       h("div", { class: "panel" }, h("h2", {}, "Agents"), h("ul", { class: "rows" }, agents.length ? agents : empty("No agent output recorded yet"))),
@@ -160,7 +173,7 @@ async function agentView(id, file) {
   if (s.files.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Files changed"),
     h("ul", { class: "rows" }, s.files.map((f) => h("li", {}, h("code", {}, f))))));
   const raw = (label, text, open) => h("details", { class: "raw", open: open ? "" : null }, h("summary", {}, label), pre(text));
-  return [head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
+  return [head, FLOW.draw(FLOW.agent(a, VERB), "Workflow"), h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
     raw("Full answer", a.output || (running ? "Still running…" : "(no output)"), !!q()),
     raw("Full request", a.task || "", false)];
 }

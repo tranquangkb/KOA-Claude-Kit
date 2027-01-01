@@ -11,7 +11,9 @@ version a project records when it installs or upgrades the Kit.
 - Badges for CI, license and version at the top of the README.
 - Docs: protect `main` so it takes changes only through pull requests that pass CI.
 - Live progress page, `python3 tools/status/serve.py` (http://127.0.0.1:8765): a task board in four columns (not
-  started, running, blocked, done), each task's step history, a summary of each sub-agent or orchestrator run (result,
+  started, running, blocked, done), a BPMN-style workflow diagram of each task (lanes by role, gateways for
+  gate, CI and review results, repair loops, steps still to come) and of each agent run, drawn as SVG from the logs;
+  each task's step history, a summary of each sub-agent or orchestrator run (result,
   files changed, commands, tests, gates, errors, time, tokens) with its steps and the full answer folded, local gate logs, and GitHub Actions runs and logs read with `gh api` (GET only). A left menu that folds to
   icons (on a phone it opens over the page), a Back button, a search box, light and dark themes (the system decides
   until you pick one), refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
