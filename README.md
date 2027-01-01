@@ -75,7 +75,7 @@ Then every piece of work follows the same loop:
 1. Read `kb/summary.md`, answer `OPEN.md`, approve the knowledge you agree with: `python tools/koa/koa.py approve REQ-001 --by "<name>"`.
 2. Read `PLAN.md` and the draft briefs in `tasks/`; set `status: approved` on the ones to start.
 3. Run a task: `python tools/orchestrator/run_task.py T001`, or work on it in Claude Code.
-4. See progress, gates and cost: `python tools/status/build_status.py`, then open `status/index.html`.
+4. See progress, gates and cost live: `python3 tools/status/serve.py`, then open http://127.0.0.1:8765 (see below).
 5. Every 20 runs the agent audit suggests cheaper or stronger models per role and rules to trim (`cpk_init.py audit`);
    nothing changes until you run the `cpk_init.py models` command it gives. See [model per role and audit](docs/operations.md#model-per-role).
 
@@ -83,6 +83,27 @@ In Claude Code, `/cpk-init` walks through `start` in the chat.
 
 **See it end to end:** [examples/](examples/README.md) has a documents-only project and an existing code base run
 through `start`, with every file the Kit wrote and a script that replays them offline.
+
+## Progress page
+
+`python3 tools/status/serve.py` opens a live page at http://127.0.0.1:8765 that reads what the Kit already writes
+and refreshes every 5 seconds:
+
+- **Board:** tasks in four columns (not started, running, blocked, done) with gate results, repair rounds and cost;
+  a search box, a left menu that folds to icons, a Back button, light and dark themes.
+- **Task:** a BPMN-style diagram of its steps (tap a shape for its input and output), its history, its agents, its
+  gate runs and its GitHub Actions runs.
+- **Agent, gate run, CI run:** what a sub-agent did step by step; each gate command with its tool, exit code, time
+  and findings; each CI job of `ci.yml` with its steps, gates and artifact. Gates that did not run show as "not run"
+  with the reason.
+- **Gates:** every gate in the order it runs, when it runs, which CI job runs it, its commands per stack and the files
+  it writes, read from `gates/` and `.github/workflows/ci.yml`.
+
+It calls no model, so it costs no tokens. It listens on this machine only (`--lan` lets a phone on your network in,
+with an access key), is read-only, hides secrets before anything is shown, and its live logs in `.cpk/live/` are
+ignored by git. CI data comes from `gh api` (read-only) when `gh` is signed in. The static page
+(`tools/status/build_status.py`, then `status/index.html`) still works without it. Details:
+[docs/operations.md](docs/operations.md#5-see-the-results).
 
 ## What's inside
 

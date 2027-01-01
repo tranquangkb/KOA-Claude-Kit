@@ -75,7 +75,7 @@ Sau đó mọi việc đi theo cùng một vòng:
 1. Đọc `kb/summary.md`, trả lời `OPEN.md`, duyệt các mục tri thức bạn đồng ý: `python tools/koa/koa.py approve REQ-001 --by "<tên>"`.
 2. Đọc `PLAN.md` và task brief nháp trong `tasks/`; đổi `status: approved` ở task muốn bắt đầu.
 3. Chạy một task: `python tools/orchestrator/run_task.py T001`, hoặc làm trong Claude Code.
-4. Xem tiến độ, gate và chi phí: `python tools/status/build_status.py`, rồi mở `status/index.html`.
+4. Xem tiến độ, gate và chi phí trực tiếp: `python3 tools/status/serve.py`, rồi mở http://127.0.0.1:8765 (xem bên dưới).
 5. Cứ 20 lần chạy, audit agent gợi ý model rẻ hơn hoặc mạnh hơn cho từng vai và rule nên gọn lại (`cpk_init.py audit`);
    không gì đổi tới khi bạn chạy lệnh `cpk_init.py models` mà nó đưa. Xem [model từng vai và audit](docs/vi/van-hanh.md#model-cho-từng-vai).
 
@@ -83,6 +83,26 @@ Trong Claude Code, `/cpk-init` dẫn qua `start` ngay trong khung chat.
 
 **Xem trọn một lượt:** [examples/](examples/README.vi.md) có một dự án chỉ có tài liệu và một dự án đã có code chạy
 qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần mạng.
+
+## Trang tiến độ
+
+`python3 tools/status/serve.py` mở một trang trực tiếp ở http://127.0.0.1:8765, đọc những gì Kit đã ghi ra và tự
+cập nhật 5 giây một lần:
+
+- **Bảng:** task chia bốn cột (chưa chạy, đang chạy, bị chặn, xong) kèm kết quả gate, số vòng sửa và chi phí; có ô
+  tìm kiếm, menu trái thu gọn thành biểu tượng, nút quay lại, giao diện sáng và tối.
+- **Task:** sơ đồ các bước theo kiểu BPMN (bấm vào một ô để xem đầu vào, đầu ra), lịch sử, các agent, các lượt gate
+  và các lượt GitHub Actions.
+- **Agent, lượt gate, lượt CI:** agent con đã làm gì từng bước; mỗi lệnh gate kèm công cụ, mã thoát, thời gian và lỗi
+  tìm thấy; mỗi job CI trong `ci.yml` kèm các bước, gate và artifact. Gate không chạy ghi "not run" kèm lý do.
+- **Gates:** mọi gate theo thứ tự chạy, chạy khi nào, job CI nào chạy nó, lệnh theo từng stack và file nó ghi ra, đọc
+  từ `gates/` và `.github/workflows/ci.yml`.
+
+Trang không gọi model nên không tốn token. Trang chỉ mở trên máy này (`--lan` cho điện thoại trong cùng mạng vào, cần
+mã truy cập), chỉ đọc, che bí mật trước khi hiện, và log trực tiếp trong `.cpk/live/` không vào git. Dữ liệu CI lấy
+bằng `gh api` (chỉ đọc) khi `gh` đã đăng nhập. Trang tĩnh (`tools/status/build_status.py`, rồi mở
+`status/index.html`) vẫn dùng được khi không chạy server. Chi tiết:
+[docs/vi/van-hanh.md](docs/vi/van-hanh.md#5-xem-kết-quả).
 
 ## Bên trong có gì
 
