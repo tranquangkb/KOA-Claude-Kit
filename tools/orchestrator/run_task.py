@@ -576,9 +576,35 @@ def parse_review(res: Result):
 
 # ---------- main flow ----------
 
+def task_workflow(task: str) -> dict | None:
+    """The delivery workflow this task follows: the version it started with (evidence/<task>/workflow.bpmn), else the
+    current .claude/delivery/WORKFLOW.bpmn, copied there now. A new version reaches new tasks only."""
+    kept = ROOT / f"evidence/{task}/workflow.bpmn"
+    current = ROOT / ".claude/delivery/WORKFLOW.bpmn"
+    if not kept.exists():
+        if not current.exists():
+            return None
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(current, kept)
+    sys.path.insert(0, str(ROOT / "tools/delivery"))
+    import delivery_flow  # noqa: PLC0415
+    problems, _ = delivery_flow.check(kept, ROOT)
+    if problems:
+        stop(task, f"The delivery workflow breaks {len(problems)} rule(s): {problems[0]['text'][:100]}",
+             "Fix .claude/delivery/WORKFLOW.bpmn (a person imports it) and remove evidence/<task>/workflow.bpmn")
+    return delivery_flow.plan(kept)
+
+
 def main(task):
     os.environ["CPK_TASK"] = task  # agents and hooks log this task's progress (tools/status/live.py)
     b = parse_brief(task)
+    flow = task_workflow(task)
+    if flow:  # the workflow's gates are required too; an approval step waits for the approver before the merge
+        both = [g.strip() for g in b.gates.split(",") if g.strip()] + flow["gates"]
+        b = dataclasses.replace(b, gates=", ".join(dict.fromkeys(both)))
+        update_state(task, workflow=flow["version"])
+        live_event(task, "workflow", version=flow["version"], gates=", ".join(flow["gates"]),
+                   approvals=", ".join(flow["approvals"]))
     common = dict(task_id=b.task_id, title=b.title, brief_path=b.path.relative_to(ROOT).as_posix(),
                   goal=b.goal, allowed=b.allowed, forbidden=b.forbidden or "(not stated)", gates=b.gates,
                   acceptance=b.acceptance, deliverables=b.deliverables, max_rounds=MAX_ROUNDS)
@@ -693,7 +719,7 @@ def main(task):
     missing = required_gates_passed(task, wt, b.gates)
     if missing:
         stop(task, f"Required gates have not PASSed for this commit: {', '.join(missing)}", f"See evidence/{task}/summary.md")
-    if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")]:
+    if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")] or (flow and flow["approvals"]):
         stop(task, f"The task requires GT-HUMAN: waiting for {approver()} to approve before the merge",
              f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only task/{task}", status="waiting_human")
     sh(["git", "merge", "--ff-only", f"task/{task}"])
