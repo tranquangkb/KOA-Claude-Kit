@@ -33,6 +33,15 @@ version a project records when it installs or upgrades the Kit.
   progress page has a Workflow page (the diagram, versions, templates, export, and a check of a file you pick), draws
   each task on its own workflow with the live state, opens a gate or CI into its steps and output files, and marks an
   output that was not produced. XML with a DOCTYPE or entities is refused.
+- The orchestrator runs the delivery workflow as drawn: the writing agents in order, or one parallel split whose
+  branches run in their own worktrees and branches (`koa:scope` per agent, no overlap, at most `max_parallel` at
+  once) and are merged back before the gates (a conflict or a change outside the scope stops the task and keeps the
+  branches); a failed gate is repaired by the agent its fail path names; the drawn read-only agents review. New
+  drawing rules K10 (the order the orchestrator runs; anything else is refused) and K11 (scopes of parallel agents),
+  K04 requires a `run_gates.sh` command and names the gate to define first, K05 requires CI steps to be jobs of
+  `ci.yml`. A fifth template, `parallel` (coder and tester at the same time). The Workflow page shows what the
+  orchestrator will run and an estimate of sessions, tokens and cost from `state/effort.csv`. A drawing guide with
+  right and wrong examples: `docs/delivery-workflow.md` and `docs/vi/workflow-giao-viec.md`.
 - Core rules 9 and 10: documents follow the output standard; a project workflow is followed step by step.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.

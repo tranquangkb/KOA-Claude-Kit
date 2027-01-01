@@ -106,9 +106,10 @@ cập nhật 5 giây một lần:
   và các lượt GitHub Actions.
 - **Agent, lượt gate, lượt CI:** agent con đã làm gì từng bước; mỗi lệnh gate kèm công cụ, mã thoát, thời gian và lỗi
   tìm thấy; mỗi job CI trong `ci.yml` kèm các bước, gate và artifact. Gate không chạy ghi "not run" kèm lý do.
-- **Workflow:** workflow giao việc của dự án (`.claude/delivery/WORKFLOW.bpmn`) kèm các phiên bản và lần duyệt, bốn
-  mẫu, nút xuất file cho bpmn.io hoặc Camunda, và kiểm một file bạn chọn. Nhập phiên bản mới là lệnh của người duyệt
-  ở terminal; mỗi task giữ phiên bản lúc nó bắt đầu.
+- **Workflow:** workflow giao việc của dự án (`.claude/delivery/WORKFLOW.bpmn`) kèm các phiên bản và lần duyệt, năm
+  mẫu, nút xuất file cho bpmn.io hoặc Camunda, kiểm một file bạn chọn, orchestrator sẽ chạy gì (agent lần lượt hay
+  song song) và một lượt tốn bao nhiêu. Nhập phiên bản mới là lệnh của người duyệt ở terminal; mỗi task giữ phiên bản
+  lúc nó bắt đầu. Cách vẽ: [docs/vi/workflow-giao-viec.md](docs/vi/workflow-giao-viec.md).
 - **Gates:** mọi gate theo thứ tự chạy, chạy khi nào, job CI nào chạy nó, lệnh theo từng stack và file nó ghi ra, đọc
   từ `gates/` và `.github/workflows/ci.yml`.
 
@@ -150,6 +151,7 @@ tiết: [docs/vi/cai-dat.md](docs/vi/cai-dat.md#nâng-cấp-kit).
 | Cài theo hệ điều hành, công cụ gate, mọi tùy chọn, dự án đã có Kit, nâng cấp | [docs/vi/cai-dat.md](docs/vi/cai-dat.md) |
 | Hai lớp, ai sửa gì, làm việc hằng ngày, trang trạng thái, token và chi phí | [docs/vi/van-hanh.md](docs/vi/van-hanh.md) |
 | Stack, gói, `roles.yaml`, thêm stack, gate, CI, SharePoint | [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md) |
+| Workflow giao việc (BPMN): mẫu, luật vẽ kèm ví dụ, agent song song, thêm gate và job CI | [docs/vi/workflow-giao-viec.md](docs/vi/workflow-giao-viec.md) |
 | Tri thức (KOA): mã, trạng thái, câu trích, duyệt, gói Markdown, workflow dự án (BPMN), chuẩn đầu ra, GT-KB | [docs/vi/koa.md](docs/vi/koa.md) |
 | Lớp bảo vệ, việc chờ người duyệt, xử lý sự cố, giới hạn | [docs/vi/an-toan.md](docs/vi/an-toan.md) |
 | Orchestrator chi tiết, thử bằng Claude giả (tiếng Anh) | [tools/orchestrator/README.md](tools/orchestrator/README.md) |

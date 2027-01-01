@@ -81,7 +81,7 @@ in JSON như `claude -p --output-format json`). Chi tiết: `tools/orchestrator/
 ### Workflow giao việc (BPMN)
 
 `.claude/delivery/WORKFLOW.bpmn` (đường dẫn được bảo vệ) vẽ ai làm gì cho một task: các agent, gate và CI, chỗ người
-duyệt. `cpk_init init` cho dự án chưa có workflow một mẫu (`--workflow standard|docs-only|bugfix|hotfix`; mặc định
+duyệt. `cpk_init init` cho dự án chưa có workflow một mẫu (`--workflow standard|parallel|docs-only|bugfix|hotfix`; mặc định
 standard, dự án tài liệu thì docs-only), dựng từ chính vai và gate của dự án.
 
 - **Vẽ:** xuất file từ màn Workflow (hoặc `delivery_flow.py export --out my.bpmn`), sửa bằng bpmn.io hoặc Camunda
@@ -94,10 +94,11 @@ standard, dự án tài liệu thì docs-only), dựng từ chính vai và gate 
 - **Import:** chỉ người duyệt, ở terminal: `python3 tools/delivery/delivery_flow.py import my.bpmn --by "Tên"`. Lệnh
   kiểm file, hỏi xác nhận, giữ bản cũ trong `.claude/delivery/versions/` và ghi một dòng vào
   `.claude/delivery/APPROVALS.md`. Hook chặn Claude chạy lệnh này hoặc ghi vào `.claude/delivery/`.
-- **Task:** khi task bắt đầu, orchestrator chép workflow vào `evidence/<task>/workflow.bpmn` và task giữ phiên bản đó;
-  task mới dùng bản mới. Gate trong workflow thành gate bắt buộc của task, và bước duyệt làm task chờ người duyệt
-  trước khi merge. Thứ tự agent ngoài coder và reviewer hiện trên trang nhưng orchestrator chưa tự chạy (theo file,
-  không phải engine BPMN).
+- **Task:** khi task bắt đầu, orchestrator chép workflow vào `evidence/<task>/workflow.bpmn` và task giữ phiên bản
+  đó; task mới dùng bản mới. Orchestrator chạy các bước agent đúng như hình vẽ (agent viết lần lượt, hoặc một lần tách
+  song song, mỗi nhánh một worktree và một phạm vi file, gộp lại trước các gate), gate trong hình là gate bắt buộc,
+  gate trượt thì agent mà nhánh trượt trỏ tới sửa, chạy các review trong hình, và chờ người duyệt khi có bước duyệt.
+  Luật vẽ, ví dụ và chi phí: [docs/vi/workflow-giao-viec.md](workflow-giao-viec.md).
 - **Trang tiến độ:** sơ đồ của task vẽ từ chính file workflow của nó, mỗi ô tô màu theo việc đã xảy ra. Bấm vào gate
   hoặc CI để mở các công đoạn, tô màu theo kết quả từng lệnh, và từng file output; file mà công đoạn phải tạo nhưng
   không có sẽ được đánh dấu "not produced".

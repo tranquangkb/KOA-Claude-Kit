@@ -1,0 +1,128 @@
+# Delivery workflow: how to draw it
+
+Tiếng Việt: [docs/vi/workflow-giao-viec.md](vi/workflow-giao-viec.md)
+
+Each project can say how a task is delivered in one BPMN 2.0 file, `.claude/delivery/WORKFLOW.bpmn`: which agents
+write, in what order or at the same time, which gates and CI check the work, who reviews it and where a person
+approves. The orchestrator (`tools/orchestrator/run_task.py`) runs the agent steps as drawn. The file is checked
+before it can be used, and anything the orchestrator cannot run is refused, so a drawing never promises a step that
+does not happen.
+
+![A task on the parallel template: coder and tester at the same time, then gates, review, CI and the approver](images/workflow-parallel.png)
+
+## In short
+
+1. **Start from a template.** `cpk_init init` sets one up (`--workflow standard|parallel|docs-only|bugfix|hotfix`).
+   The Workflow page of the progress page shows the current file and every template.
+2. **Export and draw.** Export the file from the Workflow page, or `python3 tools/delivery/delivery_flow.py export
+   --out my.bpmn`, and edit it in [bpmn.io](https://demo.bpmn.io) or Camunda Modeler.
+3. **Check it.** "Check a file…" on the Workflow page, or `python3 tools/delivery/delivery_flow.py check my.bpmn`.
+   Every broken rule is listed with the shape it is about; the page marks the shape in red. Checking stores nothing.
+   The page also shows what the orchestrator will run and what one run costs going by past runs.
+4. **Import it (the approver only).** At a terminal: `python3 tools/delivery/delivery_flow.py import my.bpmn --by
+   "Name"`, then type `yes`. A file with a problem is refused and nothing changes. The old version is kept in
+   `.claude/delivery/versions/` and a row goes to `.claude/delivery/APPROVALS.md`. Claude cannot run this: the hook
+   blocks it and any write in `.claude/delivery/`.
+5. **Tasks.** A task copies the workflow to `evidence/<task>/workflow.bpmn` when it starts and keeps that version to
+   the end. A new version reaches new tasks only.
+
+## The templates
+
+| Template | What it draws |
+|---|---|
+| `standard` | coder, then the build, code health and security gates, reviewer, CI, the approver |
+| `parallel` | coder and tester at the same time, each in its own branch and files, joined before the same gates, review, CI and approval |
+| `docs-only` | the writer, the knowledge and commit-title gates, review, approval |
+| `bugfix` | tester writes a failing test, then coder fixes the bug, build gate, review, CI |
+| `hotfix` | coder, build and security gates, approval, CI, a second approval to confirm the release (no reviewer) |
+
+Each template is built from the project's own roles (`.claude/roles.yaml`) and gates (`gates/gates.yaml`).
+
+## What the orchestrator runs
+
+The orchestrator follows the path from the start event along the "passed" and "approved" flows, in this order:
+
+1. **Writing agents**: `agent:` steps of roles that write (coder, tester, a stack role), one after another in their
+   task worktree, or **one parallel split**: a parallel gateway (`+`) opens two branches or more, each holding
+   writing agents only, and a parallel gateway joins them.
+2. **Gates**: `gate:` steps, run by `gates/run_gates.sh`; every gate of the drawing is required. A failed gate goes
+   back along its fail path to the agent it points at, which repairs the joined work (at most `max_rounds` rounds).
+3. **Reviews**: `agent:` steps of read-only roles (reviewer, security-reviewer). With none drawn, the reviewer still
+   runs when the task brief requires GT-REVIEW.
+4. **CI and approvals**: `ci:` shows the GitHub Actions run of the pushed branch (the orchestrator does not wait for
+   it); `approve:` makes the task wait for the approver before the merge.
+
+The task brief's own required gates still apply. Without a workflow file, the brief's owner writes and the reviewer
+reviews, as before.
+
+## Parallel branches
+
+![The parallel template](images/workflow-parallel-template.png)
+
+- Each branch runs in its own worktree `../wt-T###-partN` on its own branch, started from the task branch. Its
+  agents run one after another; at most `max_parallel` branches (tools/orchestrator/state.json, 3 by default) run
+  at once.
+- Each agent in a branch needs **`koa:scope`**: the files it may change, as globs, for example
+  `koa:scope="src/export/**, docs/export.md"`. Scopes of different branches must not overlap, and each must sit
+  inside what the role may write in `roles.yaml`. bpmn.io has no field for it: add the attribute in the XML (the
+  templates already have it) or in Camunda Modeler's XML view.
+- A branch that changes a file outside its scope stops the task. The shared files every role may write
+  (`shared_write` in roles.yaml, such as `OPEN.md`) are allowed, and two branches that both change one of them
+  conflict.
+- **The join** merges the branches into the task branch one by one. A conflict stops the task and keeps the
+  branches `task/T###-partN` for a person to merge. Then the gates run on the joined work.
+- **Cost**: each branch is its own Claude session, so two branches cost about twice one, and four about four times.
+  The Workflow page shows the number of sessions and an estimate from `state/effort.csv`.
+
+## Drawing rules
+
+The first eight rules (B01–B08) are BPMN rules shared with KOA-M365-Agent; K01–K11 are the Kit's.
+
+| Rule | What it asks | Wrong | Right |
+|---|---|---|---|
+| B01 | BPMN 2.0 XML, no DOCTYPE or entities, under the size limit | a file with `<!DOCTYPE` | a file saved by bpmn.io |
+| B03 | a start event and an end event | no end event | "Task approved" … "Change merged" |
+| B04, B05 | each step in a lane, named with a verb and a noun | a step named "Coder" | "agent:coder Write the change" |
+| B06 | each split names its paths | a gateway with two unnamed flows | "passed" and "failed, repair" |
+| B07, B08 | every step is reached, every step has a shape | a step with no incoming flow | |
+| K01 | each lane is a role of roles.yaml, a person, `orchestrator` or `ci` | a lane "developers" | a lane "coder" |
+| K02 | names start with `agent:`, `gate:`, `ci:`, `approve:`, and `step:` inside a sub-process | "Write the change" | "agent:coder Write the change" |
+| K03 | the agent exists and sits in its own lane | `agent:coder` in the tester lane | |
+| K04 | the gate is in `gates/gates.yaml` and has a command in `gates/run_gates.sh`; it is a sub-process | `gate:GT-SECURITY` | `gate:GT-SEC` |
+| K05 | CI is a sub-process; its steps are jobs of `.github/workflows/ci.yml` | `step:deploy` | `step:stack` |
+| K06 | an approval is a person's step with `koa:approval="true"` | an approval in the coder lane | |
+| K07 | a gateway with a pass path and a fail path follows each gate, CI and approval | a gate straight into the reviewer | |
+| K08 | each `step:` of a gate is a program its commands run | `step:eslint` on a Python gate | `step:ruff` |
+| K09 | each step has an output file inside the repo | no data object | `evidence/{task}/{stamp}.log` |
+| K10 | the order the orchestrator runs (above) | a coder after a gate, an inclusive gateway, a gate inside a parallel branch, two parallel splits | |
+| K11 | each agent in a parallel branch has a `koa:scope` that does not overlap another branch's | `src/**` in one branch and `src/export/**` in another | `src/export/**` and `tests/export/**` |
+
+What a check prints for a wrong file:
+
+```
+FAIL K02 Activity_agent_1: 'Write the change' must start with agent:, gate:, ci: or approve: and then a verb and a noun
+FAIL K07 Activity_gate_2: needs a gateway right after it with a pass path and a fail path (name the flows e.g. passed / failed)
+FAIL K04 Activity_gate_4: gate GT-SECURITY is not in gates/gates.yaml (GT-BUILD, GT-CLEAN, …). A new gate is defined first in gates/gates.yaml and gates/run_gates.sh …
+FAIL K10 Activity_agent_9: agent:coder writes files; the orchestrator runs the writing agents before the first gate, not after gates, reviews or approvals
+FAIL K11 Activity_agent_2_1: koa:scope src/** of 'Write the change' overlaps src/export/** of 'Write the export' in another branch: parallel branches change different files
+```
+
+## A new gate or CI job
+
+A drawing can only use gates and CI jobs that already exist:
+
+- **A new gate** is defined first in `gates/gates.yaml` (what it checks, its command per stack, whether CI runs it)
+  and `gates/run_gates.sh` (the command itself). Both are protected paths: the approver changes them in a pull
+  request with the `protected-change-approved` label. Then the drawing can use `gate:GT-NEW`, and K08 checks its
+  `step:` names against the new commands.
+- **A new CI job** comes from `cpk_init` (roles.yaml and the stack library write `.github/workflows/ci.yml`), also a
+  protected change. The workflow never edits ci.yml.
+
+The Gates page of the progress page lists every gate and CI job the project has, with its commands.
+
+## When something goes wrong
+
+- A file with a problem: `check` lists the problems, `import` refuses it, nothing changes.
+- A running task keeps its version. If that version no longer passes the rules (for example a gate it uses was
+  removed), the orchestrator stops the task with the first problem and writes it to `OPEN.md`.
+- A parallel branch that fails, leaves its scope or conflicts at the join stops the task; its branch is kept.

@@ -81,7 +81,7 @@ that prints JSON like `claude -p --output-format json`). Details: `tools/orchest
 ### Delivery workflow (BPMN)
 
 `.claude/delivery/WORKFLOW.bpmn` (protected) draws who does what for a task: the agents, the gates and CI, and where a
-person approves. `cpk_init init` gives a project without one a template (`--workflow standard|docs-only|bugfix|hotfix`;
+person approves. `cpk_init init` gives a project without one a template (`--workflow standard|parallel|docs-only|bugfix|hotfix`;
 default standard, docs-only for document projects), built from its own roles and gates.
 
 - **Draw:** export the file from the Workflow page (or `delivery_flow.py export --out my.bpmn`), edit it in bpmn.io or
@@ -95,9 +95,11 @@ default standard, docs-only for document projects), built from its own roles and
   It checks the file, asks to confirm, keeps the old version in `.claude/delivery/versions/` and adds a row to
   `.claude/delivery/APPROVALS.md`. The hook blocks Claude from running it or writing in `.claude/delivery/`.
 - **Tasks:** the orchestrator copies the workflow to `evidence/<task>/workflow.bpmn` when a task starts, and that
-  task keeps this version; new tasks take the new one. The workflow's gates become required gates of the task, and
-  an approval step makes the task wait for the approver before the merge. Agent order beyond the coder and the
-  reviewer is shown on the page but not run by the orchestrator (follow-the-file, not a BPMN engine).
+  task keeps this version; new tasks take the new one. It runs the agent steps as drawn (writing agents one after
+  another, or one parallel split with a branch, a worktree and a file scope each, joined before the gates), the
+  drawn gates as required gates, a failed gate's repair by the agent its fail path names, the drawn reviews, and
+  waits for the approver when there is an approval step. Drawing rules, examples and costs:
+  [docs/delivery-workflow.md](delivery-workflow.md).
 - **Progress page:** a task's diagram is drawn from its own workflow file, each shape coloured by what happened. A tap
   on a gate or CI opens its steps, coloured by each command's result, and each output file; a file the step should
   have written but did not is marked "not produced".
