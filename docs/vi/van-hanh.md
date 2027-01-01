@@ -98,7 +98,8 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
 - **Sơ đồ workflow (ký hiệu BPMN):** ở task có các làn orchestrator, agent, gate và CI, reviewer, người duyệt; mỗi
   lượt agent, lượt gate, lượt CI là một ô task, mỗi kết quả là một cổng (đạt hay không, kèm vòng sửa), các bước chưa
   tới vẽ nét đứt. Ở agent, cùng ký hiệu cho các bước đọc, sửa, chạy lệnh. Màu theo trạng thái xong, đang chạy, lỗi,
-  chưa chạy; bấm vào một ô để xem output. Vẽ bằng SVG ngay trong trang từ log, trên điện thoại thì vuốt ngang.
+  chưa chạy; bấm vào một ô để xem output. Vẽ bằng SVG ngay trong trang từ log, trên điện thoại thì vuốt ngang, sơ đồ mở sẵn ở bước
+  đang chạy. Sơ đồ nằm trên cùng ở màn task, màn agent và màn Agents (task đang chạy).
 - **Task:** việc đang chạy, lịch sử các bước (đổi trạng thái, lượt agent, lượt gate, review), các agent, các lần chạy
   gate trên máy và các lần chạy GitHub Actions.
 - **Agent:** phần tóm tắt ở trên cùng: kết quả (dòng đầu câu trả lời), số file đã sửa, số lệnh đã chạy, test và gate

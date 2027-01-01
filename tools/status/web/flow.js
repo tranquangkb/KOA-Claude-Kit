@@ -169,8 +169,13 @@ const FLOW = (() => {
       svg.append(n.link ? s("a", { href: n.link, class: "node-link" }, shape) : shape);
     });
     const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
+    // open the diagram where the work is now: the running shape, else the last one that happened
+    let focus = nodes.findIndex((n) => n.state === "running");
+    if (focus < 0) focus = nodes.map((n) => n.state !== "todo").lastIndexOf(true);
+    const wrap = h("div", { class: "flowwrap" }, svg);
+    setTimeout(() => { if (wrap.clientWidth && W > wrap.clientWidth) wrap.scrollLeft = Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2); }, 0);
     return h("div", { class: "panel flowpanel" }, h("h2", {}, caption),
-      h("div", { class: "flowwrap" }, svg),
+      wrap,
       h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to open its output.")));
   }
 

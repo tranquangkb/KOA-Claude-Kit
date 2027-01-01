@@ -111,7 +111,7 @@ async function taskView(id) {
     ci.replaceChildren(...ciRows(c));
     if (c.runs && c.runs.length) flow.replaceChildren(FLOW.draw(FLOW.task(t, c), "Workflow"));
   }).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
-  return [now, flow, h("div", { class: "grid2" },
+  return [flow, now, h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
     h("div", {},
       h("div", { class: "panel" }, h("h2", {}, "Agents"), h("ul", { class: "rows" }, agents.length ? agents : empty("No agent output recorded yet"))),
@@ -173,7 +173,7 @@ async function agentView(id, file) {
   if (s.files.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Files changed"),
     h("ul", { class: "rows" }, s.files.map((f) => h("li", {}, h("code", {}, f))))));
   const raw = (label, text, open) => h("details", { class: "raw", open: open ? "" : null }, h("summary", {}, label), pre(text));
-  return [head, FLOW.draw(FLOW.agent(a, VERB), "Workflow"), h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
+  return [FLOW.draw(FLOW.agent(a, VERB), `Workflow of ${a.agent}`), head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
     raw("Full answer", a.output || (running ? "Still running…" : "(no output)"), !!q()),
     raw("Full request", a.task || "", false)];
 }
@@ -214,7 +214,16 @@ async function agentsView() {
   const rows = a.agents.filter((x) => matches(x.task, x.agent, x.what, x.status)).map((x) => h("li", {},
     h("span", { class: "when" }, when(x.started)), chip(x.status), link(`#/task/${x.task}/agent/${x.file}`, `${x.task} · ${x.agent}`),
     h("span", { class: "muted" }, x.what)));
-  return [h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.length ? rows : empty("No agent runs recorded yet")))];
+  const out = [];
+  const top = a.agents.find((x) => x.status === "running") || a.agents[0];
+  if (top && /^T\d{3,}$/.test(top.task)) {  // the workflow of the task that is running now (else the newest), diagram first
+    const t = await api("task/" + top.task);
+    const box = h("div", {}, FLOW.draw(FLOW.task(t, null), `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`));
+    api("ci/" + top.task).then((c) => { if (c.runs && c.runs.length) box.replaceChildren(FLOW.draw(FLOW.task(t, c), `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`)); }).catch(() => {});
+    out.push(box);
+  }
+  out.push(h("div", { class: "panel" }, h("h2", {}, "All agent runs"), h("ul", { class: "rows" }, rows.length ? rows : empty("No agent runs recorded yet"))));
+  return out;
 }
 
 async function tableView(key, cols) {

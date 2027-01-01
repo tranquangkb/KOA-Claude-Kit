@@ -10,7 +10,7 @@
   --rail:light-dark(#0d0f11,#0b0d0f);
   --rail-ink:light-dark(#d9dee3,#c9d0d6);
   --rail-on:light-dark(#22272c,#1d2226);
-  --accent:light-dark(#e8251a,#ff4a3d);
+  --accent:light-dark(#1f6feb,#5aa2ff);  /* blue: red is kept for errors only */
   --good:light-dark(#11793c,#46cf82);
   --bad:light-dark(#d11f14,#ff6a5e);
   --warn:light-dark(#a85a00,#f3a53d);
@@ -118,7 +118,8 @@ footer { margin-top:auto; padding-top:20px; display:flex; flex-wrap:wrap; gap:4p
 .rows { list-style:none; margin:0; padding:0 }
 .rows li { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; padding:9px 0; border-top:1px solid var(--line) }
 .rows li:first-child { border-top:0; padding-top:2px }
-.rows li a { color:var(--accent); text-decoration:none; font-weight:600 }
+.rows li a { color:var(--ink); text-decoration:none; font-weight:650 }
+.rows li a::after { content:" ›"; color:var(--muted); font-weight:400 }
 .rows li a:hover { text-decoration:underline }
 .rows .when { color:var(--muted); font-variant-numeric:tabular-nums; font-size:13px; min-width:120px }
 .rows .kind { color:var(--muted); font-size:13px; min-width:92px }

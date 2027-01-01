@@ -99,7 +99,8 @@ http://127.0.0.1:8765, read again every 5 seconds:
   and the approver; each agent run, gate run and CI run is a task shape, each result a gateway (passed or not, with
   the repair loop), and the steps still to come are dashed. On an agent, the same notation for its reads, edits and
   commands. Shapes are coloured done, running, failed or not started; tap one to open its output. Drawn as SVG in
-  the page from the logs, scrolls sideways on a phone.
+  the page from the logs, scrolls sideways on a phone and opens at the step running now. The diagram comes first on
+  a task, on an agent and on the Agents list (the task that is running now).
 - **Task:** what runs now, the history of its steps (state changes, agent runs, gate runs, review), its agents, its
   gate runs on this machine and its GitHub Actions runs.
 - **Agent:** a summary first: its result (the first line of its answer), files changed, commands run, tests and
