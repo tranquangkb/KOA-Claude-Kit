@@ -100,6 +100,9 @@ http://127.0.0.1:8765, read again every 5 seconds:
 - **Agent:** what a sub-agent or an orchestrator run was asked and what it answered, updated while it runs.
 - **CI:** gate logs from `evidence/<task>/`, and GitHub Actions runs, jobs and logs read with `gh api` (GET only;
   needs `gh` signed in).
+- **Layout:** the left menu shows icons and names, or icons only (the menu button switches; on a phone it opens over
+  the page). The sun or moon button switches between the light and the dark theme; until you pick one the page
+  follows the system. Both choices are kept in this browser.
 - The left menu (board, approvals, agents, CI, decisions) folds to icons; Back returns to the previous page.
 
 Where the output comes from: the orchestrator records each `claude -p` run, and the hook

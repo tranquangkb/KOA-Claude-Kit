@@ -100,6 +100,9 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
 - **Agent:** agent con hoặc lượt chạy của orchestrator được giao gì và trả lời gì, cập nhật trong lúc chạy.
 - **CI:** log gate trong `evidence/<task>/`, và lượt chạy, job, log của GitHub Actions đọc bằng `gh api` (chỉ GET;
   cần `gh` đã đăng nhập).
+- **Bố cục:** menu trái hiện icon kèm tên, hoặc chỉ icon (nút menu để chuyển; trên điện thoại menu mở đè lên trang).
+  Nút mặt trời hoặc mặt trăng đổi giữa theme sáng và tối; khi bạn chưa chọn, trang theo hệ thống. Cả hai lựa chọn được
+  nhớ trong trình duyệt này.
 - Menu trái (bảng, việc chờ duyệt, agent, CI, quyết định) thu gọn được thành icon; nút Quay lại về trang trước.
 
 Output lấy từ đâu: orchestrator ghi mỗi lượt `claude -p`, hook `.claude/hooks/log_agent.py` ghi mỗi agent con (công cụ

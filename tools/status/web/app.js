@@ -47,12 +47,14 @@ async function boardView() {
   document.getElementById("n-open").textContent = b.open.length || "";
   const running = Object.values(b.columns).flatMap((c) => c.tasks).reduce((n, t) => n + t.running.length, 0) + b.adhoc_running;
   document.getElementById("n-run").textContent = running || "";
+  const done = (b.columns.done || { tasks: [] }).tasks.length;
+  const kpi = (n, label, hot) => h("div", { class: "kpi" + (hot ? " hot" : "") }, h("b", {}, n), h("span", {}, label));
   const kpis = h("div", { class: "kpis" },
-    h("span", {}, h("b", {}, b.open.length), " waiting for the approver"),
-    h("span", {}, h("b", {}, running), " agents running"),
-    h("span", {}, h("b", {}, b.total_usd.toFixed(2)), " USD spent"),
-    h("span", {}, "orchestrator updated ", h("b", {}, b.updated || "-")));
-  const cols = Object.values(b.columns).map((col) => {
+    kpi(b.open.length, "waiting for the approver", b.open.length > 0),
+    kpi(running, "agents running"),
+    kpi(done, "tasks done"),
+    kpi(b.total_usd.toFixed(2), "USD spent"));
+  const cols = Object.entries(b.columns).map(([key, col]) => {
     const cards = col.tasks.filter((t) => matches(t.id, t.title, t.reason, t.label)).map((t) =>
       h("a", { class: "card", href: "#/task/" + t.id },
         h("div", { class: "top" }, h("b", {}, t.id), chip(t.label, t.tone)),
@@ -63,7 +65,7 @@ async function boardView() {
           t.rounds ? `round ${t.rounds}/${t.max_rounds}` : null,
           t.usd ? `${t.usd.toFixed(2)} USD` : null),
         t.reason ? h("div", { class: "reason" }, t.reason) : null));
-    return h("div", { class: "col" }, h("h2", {}, h("span", {}, col.title), h("span", {}, cards.length)),
+    return h("div", { class: "col " + key }, h("h2", {}, h("i", {}), h("span", {}, col.title), h("em", {}, cards.length)),
       cards.length ? cards : empty("None"));
   });
   return [kpis, h("div", { class: "board" }, cols)];
@@ -204,7 +206,7 @@ async function render(soft) {
     const y = window.scrollY;
     view.replaceChildren(...[nodes].flat().filter(Boolean));
     if (soft) window.scrollTo(0, y);
-    document.getElementById("live").textContent = "updated " + new Date().toLocaleTimeString();
+    document.getElementById("live").textContent = "Updated " + new Date().toLocaleTimeString();
   } catch (e) {
     view.replaceChildren(h("div", { class: "panel bad" }, e.message));
   }
@@ -223,11 +225,33 @@ window.addEventListener("hashchange", () => {
   goingBack = false;
   render(false);
 });
+// Local settings (menu width, theme). Storage may be missing (a private window, a sandboxed frame): then nothing is kept.
+const store = {
+  get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* not kept */ } },
+};
+const phone = matchMedia("(max-width: 700px)");
+const shade = h("div", { id: "shade", onclick: () => document.body.classList.remove("open") });
+document.body.append(shade);
 document.getElementById("collapse").addEventListener("click", () => {
+  if (phone.matches) { document.body.classList.toggle("open"); return; }  // phone: open the menu over the page
   document.body.classList.toggle("mini");
-  localStorage.setItem("koa-menu-mini", document.body.classList.contains("mini") ? "1" : "");
+  store.set("koa-menu-mini", document.body.classList.contains("mini") ? "1" : "");
 });
-if (localStorage.getItem("koa-menu-mini")) document.body.classList.add("mini");
+document.getElementById("menu").addEventListener("click", (e) => { if (e.target.closest("a")) document.body.classList.remove("open"); });
+if (store.get("koa-menu-mini")) document.body.classList.add("mini");
+
+// Theme: follows the system until the person picks light or dark with the button; the pick is kept on this device.
+const darkSystem = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  document.documentElement.dataset.theme = store.get("koa-theme") || (darkSystem.matches ? "dark" : "light");
+}
+document.getElementById("theme").addEventListener("click", () => {
+  store.set("koa-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  applyTheme();
+});
+darkSystem.addEventListener("change", applyTheme);
+applyTheme();
 let typing = null;
 search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => render(true), 150); });
 document.addEventListener("visibilitychange", () => !document.hidden && render(true));

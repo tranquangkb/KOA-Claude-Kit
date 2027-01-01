@@ -13,7 +13,8 @@ version a project records when it installs or upgrades the Kit.
 - Live progress page, `python3 tools/status/serve.py` (http://127.0.0.1:8765): a task board in four columns (not
   started, running, blocked, done), each task's step history, what each sub-agent or orchestrator run was asked and
   answered, local gate logs, and GitHub Actions runs and logs read with `gh api` (GET only). A left menu that folds to
-  icons, a Back button, a search box, refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
+  icons (on a phone it opens over the page), a Back button, a search box, light and dark themes (the system decides
+  until you pick one), refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
   orchestrator record agent runs in `.cpk/live/` (ignored by git). No model is called, so it costs no tokens. Secrets
   are hidden before anything is stored or shown; the server listens on 127.0.0.1 only and is read-only; `--lan`
   needs an access key. The static page still works.
