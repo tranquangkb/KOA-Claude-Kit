@@ -573,6 +573,23 @@ function runsPanel(plan, est) {
     cost ? h("p", { class: "muted" }, cost) : null);
 }
 
+// The last AI review of a proposed workflow (tools/delivery/propose.py): findings, new gates, what is left to do by hand.
+function reviewPanel(r) {
+  const rv = r.review || {};
+  const sev = { high: "bad", medium: "warn", low: "idle" };
+  const cost = r.cost && (r.cost.tokens || r.cost.usd) ? `This review: ${(r.cost.tokens || 0).toLocaleString()} tokens, ${(r.cost.usd || 0).toFixed(2)} USD.` : "";
+  return h("div", { class: "panel" }, h("h2", {}, `Review of version ${r.version}`),
+    h("p", { class: "muted" }, [`${r.file} · proposed by ${r.by} · `, when(r.at), r.pr ? [" · ", h("a", { href: r.pr, target: "_blank", rel: "noopener" }, "pull request")]
+      : r.branch ? ` · branch ${r.branch}` : " · not proposed"].flat()),
+    rv.summary ? h("p", {}, rv.summary) : h("p", { class: "muted" }, r.note || "No AI review was run."),
+    (rv.findings || []).length ? h("ul", { class: "rows" }, rv.findings.map((f) => h("li", {},
+      h("span", { class: "g " + (sev[f.severity] || "idle") }, f.severity), f.element ? h("code", {}, f.element) : null, h("span", {}, f.text)))) : null,
+    (r.gates || []).length ? [h("h3", {}, "New gates in the change"), h("ul", { class: "rows" }, r.gates.map((g) => h("li", {}, h("b", {}, g.name), h("span", {}, g.what),
+      g.run.map((x) => h("code", {}, `[${x.stack}] ${x.command}`)))))] : null,
+    (r.manual || []).length ? [h("h3", {}, "Left to do by hand"), h("ul", { class: "rows" }, r.manual.map((m) => h("li", {}, m)))] : null,
+    cost ? h("p", { class: "muted" }, cost) : null);
+}
+
 async function workflowView(name) {
   const w = name ? await api("workflow/template/" + name) : await api("workflow/current");
   document.getElementById("title").textContent = name ? `Template: ${name}` : "Delivery workflow";
@@ -622,8 +639,11 @@ async function workflowView(name) {
       h("ul", { class: "rows problems" }, w.problems.map((p) => h("li", {}, p.text)))));
     if (w.plan) out.push(runsPanel(w.plan, w.estimate));
   }
+  if (!name && w.review) out.push(reviewPanel(w.review));
   out.push(h("div", { class: "panel" }, h("h2", {}, name ? "Use this template" : "Change the workflow"),
     h("p", {}, "Draw it in bpmn.io or Camunda Modeler, then check the file here. Only the approver can make it the workflow, at a terminal."),
+    !name ? [h("p", {}, "To have an agent review the drawing and prepare its new gates and CI in a pull request (one review, the only step that uses tokens):"),
+      h("code", { class: "cmd" }, 'python3 tools/delivery/propose.py my.bpmn --by "<your name>"')] : null,
     h("div", { class: "wf-actions" },
       !name && w.exists ? h("a", { class: "btn", href: "workflow.bpmn", download: "WORKFLOW.bpmn" }, "Export the current file") : null,
       name ? h("a", { class: "btn", href: `workflow/template/${name}.bpmn`, download: `${name}.bpmn` }, "Download this template") : null,

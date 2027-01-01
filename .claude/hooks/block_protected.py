@@ -22,6 +22,8 @@ BANNED = [r"\bgit\s+push\b", r"\bgit\s+merge\b", r"\bcurl\b", r"\bwget\b", r"rm\
           r"workflow\.py\b.*\b(approve|reject)\b",
           # only a person changes the delivery workflow (import, init) or writes in .claude/delivery/
           r"delivery_flow\.py\b.*\b(import|init)\b",
+          # only a person proposes a workflow with its gates and CI in a pull request
+          r"delivery/propose\.py\b", r"\bcd\b[^;&|]*\bdelivery\b.*\bpropose\.py\b",
           r"(>|\bcp\b|\bmv\b|\btee\b|\bsed\s+-i\b|\bln\b|\brm\b).*\.claude/delivery/"]
 # Files that only a Kit script writes: Claude records workflow steps with tools/koa/workflow.py.
 TOOL_ONLY = {"07_Assurance/WORKFLOW_LOG.md": "python3 tools/koa/workflow.py start|done|block <step>"}

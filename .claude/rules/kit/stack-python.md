@@ -10,11 +10,11 @@ Follows the base rules in `.claude/rules/kit/15-clean-code.md`; where this file 
 
 ## Check commands (run in `.`)
 GT-BUILD:
-- format: `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .`
-- lint: `ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .`
+- format: `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .`
+- lint: `ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .`
 - test: `python3 tools/cpk/selftest.py`
 GT-CLEAN:
-- complexity: `ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .`
+- complexity: `ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .`
 - dead-code: `need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples`
 - layers: `if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi`
 Tools to install: ruff.
