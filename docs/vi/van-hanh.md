@@ -78,6 +78,31 @@ fast-forward. Dừng ở bất kỳ bước nào thì ghi một dòng `OPEN.md` 
 Thử luồng không tốn tiền: `CLAUDE_BIN=/đường/dẫn/claude-giả python3 tools/orchestrator/run_task.py T004` (script giả
 in JSON như `claude -p --output-format json`). Chi tiết: `tools/orchestrator/README.md`.
 
+### Workflow giao việc (BPMN)
+
+`.claude/delivery/WORKFLOW.bpmn` (đường dẫn được bảo vệ) vẽ ai làm gì cho một task: các agent, gate và CI, chỗ người
+duyệt. `cpk_init init` cho dự án chưa có workflow một mẫu (`--workflow standard|parallel|docs-only|bugfix|hotfix`; mặc định
+standard, dự án tài liệu thì docs-only), dựng từ chính vai và gate của dự án.
+
+- **Vẽ:** xuất file từ màn Workflow (hoặc `delivery_flow.py export --out my.bpmn`), sửa bằng bpmn.io hoặc Camunda
+  Modeler. Mỗi làn là một vai; tên mỗi bước bắt đầu bằng `agent:<vai>`, `gate:<GT-TÊN>`, `ci:<tên>` hoặc
+  `approve:<người>` rồi đến động từ và danh từ. Gate và CI là sub-process: bên trong, mỗi `step:<chương trình>` là một
+  lệnh của gate đó trong `gates/gates.yaml` và có file output (data object đặt tên bằng đường dẫn, `{task}` và `{stamp}`
+  thay cho task và lượt chạy gate). Sau mỗi gate, CI và bước duyệt là một cổng có nhánh đạt và nhánh trượt.
+  `delivery_flow.py check FILE` liệt kê mọi luật bị sai (K01 đến K09, sau các luật BPMN).
+- **Kiểm:** màn Workflow kiểm file bạn chọn và đánh dấu ô sai luật; không lưu gì.
+- **Import:** chỉ người duyệt, ở terminal: `python3 tools/delivery/delivery_flow.py import my.bpmn --by "Tên"`. Lệnh
+  kiểm file, hỏi xác nhận, giữ bản cũ trong `.claude/delivery/versions/` và ghi một dòng vào
+  `.claude/delivery/APPROVALS.md`. Hook chặn Claude chạy lệnh này hoặc ghi vào `.claude/delivery/`.
+- **Task:** khi task bắt đầu, orchestrator chép workflow vào `evidence/<task>/workflow.bpmn` và task giữ phiên bản
+  đó; task mới dùng bản mới. Orchestrator chạy các bước agent đúng như hình vẽ (agent viết lần lượt, hoặc một lần tách
+  song song, mỗi nhánh một worktree và một phạm vi file, gộp lại trước các gate), gate trong hình là gate bắt buộc,
+  gate trượt thì agent mà nhánh trượt trỏ tới sửa, chạy các review trong hình, và chờ người duyệt khi có bước duyệt.
+  Luật vẽ, ví dụ và chi phí: [docs/vi/workflow-giao-viec.md](workflow-giao-viec.md).
+- **Trang tiến độ:** sơ đồ của task vẽ từ chính file workflow của nó, mỗi ô tô màu theo việc đã xảy ra. Bấm vào gate
+  hoặc CI để mở các công đoạn, tô màu theo kết quả từng lệnh, và từng file output; file mà công đoạn phải tạo nhưng
+  không có sẽ được đánh dấu "not produced".
+
 ### 4. Làm trong phiên có người
 
 Mở `claude` trong repo. Luật, hook, vùng cấm vẫn áp dụng. Gọi đúng vai bằng subagent ("dùng agent backend-python")

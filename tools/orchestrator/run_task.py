@@ -3,6 +3,11 @@
 
 Usage: python tools/orchestrator/run_task.py T001
 
+- With a delivery workflow (.claude/delivery/WORKFLOW.bpmn, the version the task started with), the agent steps run
+  as drawn: writing agents one after another, or one parallel split where each branch has its own worktree
+  `../wt-T###-partN`, branch and files (koa:scope), joined into the task branch before the gates (a conflict stops
+  the task); a failed gate goes back to the agent its fail path names; the drawn read-only roles review; gates and
+  approvals of the drawing are required. Without a workflow: the brief's owner writes, the reviewer reviews.
 - The coder works in its own worktree `../wt-T###`, branch `task/T###`.
 - Repair rounds continue the coder's own session (`--resume <session_id>`) and repeat the task file,
   so the agent does not lose its work.
@@ -28,7 +33,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/status"))
@@ -65,8 +72,8 @@ EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
 # ---------- helpers ----------
 
-def sh(cmd, cwd=ROOT, check=True):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+def sh(cmd, cwd=None, check=True):
+    r = subprocess.run(cmd, cwd=cwd or ROOT, capture_output=True, text=True)
     if check and r.returncode != 0:
         raise SystemExit(f"Error: {' '.join(map(str, cmd))}\n{r.stdout}\n{r.stderr}")
     return r
@@ -76,11 +83,15 @@ def now():
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+LOCK = threading.RLock()  # parallel branches write the same state and log files
+
+
 def update_state(task, **fields):
-    st = json.loads(STATE.read_text()) if STATE.exists() else {"tasks": {}}
-    st.setdefault("tasks", {}).setdefault(task, {}).update(fields)
-    st["updated"] = now()
-    STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n")
+    with LOCK:
+        st = json.loads(STATE.read_text()) if STATE.exists() else {"tasks": {}}
+        st.setdefault("tasks", {}).setdefault(task, {}).update(fields)
+        st["updated"] = now()
+        STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n")
     live_event(task, "state", **{k: v for k, v in fields.items() if k in ("status", "rounds", "review",
                                                                          "security_review", "blocked_reason", "agent")})
 
@@ -163,12 +174,15 @@ def glob_re(pattern: str) -> re.Pattern:
     return re.compile(out + r"\Z")
 
 
-def check_scope(task: str, wt, agent: str, roles: dict) -> None:
-    """GT-SCOPE: every file the task branch changes must be inside the role's write scope (catches writes the hook cannot see)."""
-    ag = next((a for a in roles.get("agents", []) if a["name"] == agent), None)
-    if not ag:
+def check_scope(task: str, wt, agent, roles: dict) -> None:
+    """GT-SCOPE: every file the task branch changes must be inside the write scope of the roles that wrote it
+    (catches writes the hook cannot see). agent: one role, or the roles of a workflow's writing steps."""
+    names = [agent] if isinstance(agent, str) else list(agent)
+    ags = [a for a in roles.get("agents", []) if a["name"] in names]
+    if not ags:
         return
-    allowed = list(ag.get("write", [])) + list(roles.get("shared_write", [])) + [f"evidence/{task}/**", "state/**"]
+    agent = ", ".join(names)
+    allowed = [w for a in ags for w in a.get("write", [])] + list(roles.get("shared_write", [])) + [f"evidence/{task}/**", "state/**"]
     pats = [glob_re(p) for p in allowed]
     changed = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
     out = [f for f in changed if not any(p.match(f) for p in pats)]
@@ -524,6 +538,11 @@ def maybe_audit():
 
 
 def log_run(task, agent, res: Result, outcome):
+    with LOCK:
+        _log_run(task, agent, res, outcome)
+
+
+def _log_run(task, agent, res: Result, outcome):
     u = res.usage
     with open(ROOT / "state/effort.csv", "a", newline="", encoding="utf-8") as f:
         csv.writer(f).writerow([dt.date.today().isoformat(), task, agent, 1,
@@ -576,9 +595,178 @@ def parse_review(res: Result):
 
 # ---------- main flow ----------
 
+# ---------- running the agent steps of the delivery workflow ----------
+
+@dataclasses.dataclass
+class Step:
+    """One agent step: the role, what the drawing calls its part, the files it may change (parallel branches)."""
+    id: str
+    role: str
+    label: str = ""
+    scope: tuple = ()
+
+
+def part_prompt(common: dict, step: Step, template: str = "coder", **extra) -> str:
+    text = fill(template, **common, **extra)
+    if step.label:
+        text += f"\n\nYour part of this task, as the delivery workflow draws it: {step.label}."
+    if step.scope:
+        text += (f"\nOther agents work on other files at the same time. Change only files that match: {', '.join(step.scope)}. "
+                 "Leave every other file as it is.")
+    return text
+
+
+def run_agent(task, wt, step: Step, roles: dict, prompt: str, resume=None, rnd: int = 1):
+    """One claude -p call for a writing step; returns (result, session id, note for a next round or '').
+    Stops the task on a failure the next round cannot fix."""
+    check_budget(task)
+    _, tools = pick_agent(step.role, roles)
+    probe = ROOT / f".cpk-runs/{task}/hook-probe-{step.id}"
+    probe.parent.mkdir(parents=True, exist_ok=True)
+    probe.unlink(missing_ok=True)
+    before = work_state(wt)
+    res = call_with_retry(prompt, wt, agent=step.role, allowed=tools, resume=resume,
+                          settings=role_settings(wt, roles, step.role, task), probe=probe)
+    session = res.session_id or resume
+    if not res.ok:
+        log_run(task, step.role, res, "claude_error")
+        if res.transient:  # retried and still failing
+            stop(task, f"Claude failed in round {rnd} ({step.role}): {res.error[:120]}",
+                 f"See evidence/{task}/claude-runs.jsonl, run again later")
+        if str(res.error).startswith("error_max_budget"):
+            stop(task, f"Reached the cap of {MAX_BUDGET_USD} USD for one run in round {rnd} ({step.role})",
+                 "Split the task or raise token.max_budget_usd in roles.yaml")
+        return res, session, f"The last run stopped because {res.error[:300]}. Continue with what is left."
+    if work_state(wt) != before and not probe.exists():
+        stop(task, "The agent changed files but the hook did not run (old Claude Code, --bare, or settings not loaded)",
+             "Run claude --version, check .claude/settings.json; never merge when the hook did not run")
+    return res, session, ""
+
+
+def max_parallel() -> int:
+    try:
+        return max(1, int(json.loads(STATE.read_text()).get("max_parallel", 3)))
+    except (OSError, ValueError):
+        return 3
+
+
+def in_scope(path: str, scope, task: str, roles: dict) -> bool:
+    free = list(roles.get("shared_write", [])) + [f"evidence/{task}/**", "state/**"]
+    return any(glob_re(g).match(path) for g in list(scope) + free)
+
+
+def run_parallel(task, wt, branches: list[list[Step]], roles: dict, common: dict, runner=None, runs=None) -> None:
+    """A parallel split of the delivery workflow: each branch in its own worktree and branch, started from the task
+    branch, its agents one after another, at most max_parallel branches at once. Each branch may change only the
+    files of its koa:scope. The join merges the branches into the task branch one by one; a conflict stops the task
+    and keeps the branches for a person."""
+    def real(t, w, st, rl):
+        res = run_agent(t, w, st, rl, part_prompt(common, st))[0]
+        if runs is not None:
+            runs.append((st.role, res))
+        return res
+    runner = runner or real
+    sh(["git", "add", "-A"], cwd=wt, check=False)
+    sh(["git", "-c", "user.name=orchestrator", "-c", "user.email=orchestrator@localhost", "commit", "-qm",
+        f"{task}: before the parallel split", "--allow-empty"], cwd=wt, check=False)
+    base = sh(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
+    work = []
+    for i, br in enumerate(branches, 1):
+        name, path = f"task/{task}-part{i}", ROOT.parent / f"wt-{task}-part{i}"
+        if path.exists():
+            sh(["git", "worktree", "remove", "--force", str(path)], check=False)
+        sh(["git", "branch", "-D", name], check=False)
+        sh(["git", "worktree", "add", str(path), "-b", name, base])
+        setup_worktree(path, roles)
+        work.append((i, br, name, path))
+    live_event(task, "parallel", branches=len(work), at_once=min(len(work), max_parallel()))
+
+    def one(item):
+        i, br, name, path = item
+        try:
+            for st in br:
+                live_event(task, "branch_agent", branch=i, agent=st.role, part=st.label)
+                res = runner(task, path, st, roles)
+                if res is not None and not getattr(res, "ok", True):
+                    return f"branch {i} ({st.role}): {getattr(res, 'error', '')[:120]}"
+            changed = sh(["git", "diff", "--name-only", base], cwd=path, check=False).stdout.split()
+            changed += [ln[3:].strip() for ln in sh(["git", "status", "--porcelain", "--untracked-files=all"],
+                                                  cwd=path, check=False).stdout.splitlines()]
+            scope = [g for st in br for g in st.scope]
+            out = sorted({f for f in changed if f and not in_scope(f, scope, task, roles)})
+            if out:
+                return f"branch {i} changed files outside its koa:scope ({', '.join(scope)}): {', '.join(out[:5])}"
+            sh(["git", "add", "-A"], cwd=path, check=False)
+            sh(["git", "-c", "user.name=orchestrator", "-c", "user.email=orchestrator@localhost", "commit", "-qm",
+                f"{task}: {' / '.join(st.label or st.role for st in br)}", "--allow-empty"], cwd=path, check=False)
+            return ""
+        except SystemExit as e:  # a stop inside a branch: report it after the others end
+            return f"branch {i}: {e}"
+
+    with ThreadPoolExecutor(max_workers=min(len(work), max_parallel())) as ex:
+        errors = [e for e in ex.map(one, work) if e]
+    if errors:
+        stop(task, "A parallel branch failed: " + "; ".join(errors)[:300],
+             f"See the branches task/{task}-part* and evidence/{task}/; fix the drawing's koa:scope or the brief, run again")
+    for i, br, name, path in work:
+        r = sh(["git", "-c", "user.name=orchestrator", "-c", "user.email=orchestrator@localhost", "merge", "--no-ff",
+                "-m", f"{task}: join {name}", name], cwd=wt, check=False)
+        if r.returncode != 0:
+            files = sh(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, check=False).stdout.split()
+            sh(["git", "merge", "--abort"], cwd=wt, check=False)
+            stop(task, f"The parallel branches conflict when joined ({name}): {', '.join(files[:5]) or 'see git'}",
+                 f"The branches task/{task}-part* are kept. Give the branches files that do not overlap (koa:scope) "
+                 "or merge them by hand, then run again")
+    for i, br, name, path in work:
+        sh(["git", "worktree", "remove", "--force", str(path)], check=False)
+        sh(["git", "branch", "-D", name], check=False)
+    live_event(task, "joined", branches=len(work))
+
+
+def flow_steps(flow: dict | None, owner_agent: str) -> dict:
+    """What runs, from the workflow's stages, or the Kit's usual path (the brief's owner, then the reviewer)."""
+    st = (flow or {}).get("stages")
+    if not st:
+        return {"build": [{"kind": "agent", "id": "owner", "role": owner_agent, "label": "", "scope": []}],
+                "review": [{"id": "review", "role": "reviewer"}], "repair": {}, "drawn": False}
+    return {**st, "drawn": True}
+
+
+def failed_gates(log_tail: str) -> list[str]:
+    return re.findall(r"^(GT-[A-Z0-9-]+) FAIL", log_tail, re.M)
+
+
+def task_workflow(task: str) -> dict | None:
+    """The delivery workflow this task follows: the version it started with (evidence/<task>/workflow.bpmn), else the
+    current .claude/delivery/WORKFLOW.bpmn, copied there now. A new version reaches new tasks only."""
+    kept = ROOT / f"evidence/{task}/workflow.bpmn"
+    current = ROOT / ".claude/delivery/WORKFLOW.bpmn"
+    if not kept.exists():
+        if not current.exists():
+            return None
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(current, kept)
+    sys.path.insert(0, str(ROOT / "tools/delivery"))
+    import delivery_flow  # noqa: PLC0415
+    problems, _ = delivery_flow.check(kept, ROOT)  # checked on every run: a gate or CI job may have gone since
+    if problems:
+        stop(task, f"The workflow version this task keeps ({delivery_flow.version(kept)}) no longer passes "
+                   f"{len(problems)} rule(s), e.g. a gate or CI job it uses was renamed or removed: {problems[0]['text'][:160]}",
+             "Restore the gate or CI job, or restart the task on a fixed workflow: the approver imports it "
+             f"(delivery_flow.py import), then remove evidence/{task}/workflow.bpmn")
+    return delivery_flow.plan(kept, ROOT)
+
+
 def main(task):
     os.environ["CPK_TASK"] = task  # agents and hooks log this task's progress (tools/status/live.py)
     b = parse_brief(task)
+    flow = task_workflow(task)
+    if flow:  # the workflow's gates are required too; an approval step waits for the approver before the merge
+        both = [g.strip() for g in b.gates.split(",") if g.strip()] + flow["gates"]
+        b = dataclasses.replace(b, gates=", ".join(dict.fromkeys(both)))
+        update_state(task, workflow=flow["version"])
+        live_event(task, "workflow", version=flow["version"], gates=", ".join(flow["gates"]),
+                   approvals=", ".join(flow["approvals"]))
     common = dict(task_id=b.task_id, title=b.title, brief_path=b.path.relative_to(ROOT).as_posix(),
                   goal=b.goal, allowed=b.allowed, forbidden=b.forbidden or "(not stated)", gates=b.gates,
                   acceptance=b.acceptance, deliverables=b.deliverables, max_rounds=MAX_ROUNDS)
@@ -592,46 +780,49 @@ def main(task):
     roles = load_roles()
     apply_limits(roles)
     setup_worktree(wt, roles)
-    agent, agent_tools = pick_agent(b.owner, roles)
-    update_state(task, agent=agent)
-    session_id = None
+    owner, _ = pick_agent(b.owner, roles)
+    plan = flow_steps(flow, owner)
+    writers = [st for item in plan["build"] for st in
+               ([item] if item["kind"] == "agent" else [a for br in item["branches"] for a in br])]
+    update_state(task, agent=", ".join(dict.fromkeys(w["role"] for w in writers)))
+    step = lambda d: Step(d["id"], d["role"], d.get("label", ""), tuple(d.get("scope") or ()))  # noqa: E731
+    sessions: dict[str, str] = {}  # step id -> claude session, for a repair in the same session
     log_tail = ""
     for rnd in range(1, MAX_ROUNDS + 1):
-        if rnd == 1 or session_id is None:
-            prompt = fill("coder", **common)
-        else:
-            prompt = fill("repair", round=rnd, log_tail=log_tail, **common)
-        check_budget(task)
-        probe = ROOT / f".cpk-runs/{task}/hook-probe"
-        probe.parent.mkdir(parents=True, exist_ok=True)
-        probe.unlink(missing_ok=True)
-        before = work_state(wt)
-        res = call_with_retry(prompt, wt, agent=agent, allowed=agent_tools, resume=session_id,
-                              settings=role_settings(wt, roles, agent, task), probe=probe)
-        session_id = res.session_id or session_id
-        update_state(task, rounds=rnd, coder_session=session_id)
-        if not res.ok:
-            log_run(task, agent, res, "claude_error")
-            if res.transient:  # retried and still failing
-                stop(task, f"Claude failed in round {rnd}: {res.error[:120]}", f"See evidence/{task}/claude-runs.jsonl, run again later")
-            if str(res.error).startswith("error_max_budget"):
-                stop(task, f"Reached the cap of {MAX_BUDGET_USD} USD for one run in round {rnd}",
-                     "Split the task or raise token.max_budget_usd in roles.yaml")
-            log_tail = f"The last run stopped because {res.error[:300]}. Continue with what is left."
-            continue  # out of turns or budget: counts as a round, continue in the same session
-        update_state(task, head_sha=code_sha(wt))
-        if work_state(wt) != before and not probe.exists():
-            stop(task, "The agent changed files but the hook did not run (old Claude Code, --bare, or settings not loaded)",
-                 "Run claude --version, check .claude/settings.json; never merge when the hook did not run")
-        guard_protected(task, wt, f"Role {agent}")  # before the gates: gates run scripts from the worktree
+        runs: list = []  # (role, result) of this round, logged with the gate outcome (the agent audit reads it)
+        if rnd == 1:  # the agent steps as drawn: one after another, or split into parallel branches and joined
+            for item in plan["build"]:
+                if item["kind"] == "agent":
+                    st = step(item)
+                    res, sessions[st.id], note = run_agent(task, wt, st, roles, part_prompt(common, st), rnd=rnd)
+                    if res.ok:
+                        runs.append((st.role, res))
+                    log_tail = note or log_tail
+                else:
+                    run_parallel(task, wt, [[step(a) for a in br] for br in item["branches"]], roles, common, runs=runs)
+        else:  # a failed gate goes back to the agent the drawing names (the first writer without a drawing)
+            bad = failed_gates(log_tail)
+            target = next((plan["repair"][g] for g in bad if g in plan["repair"]), None) or writers[0]
+            st = step(target)
+            st = Step(st.id, st.role, st.label, ())  # the repair works on the joined branch, not one part of it
+            res, sessions[st.id], note = run_agent(task, wt, st, roles,
+                                                   part_prompt(common, st, "repair", round=rnd, log_tail=log_tail),
+                                                   resume=sessions.get(st.id), rnd=rnd)
+            if note:
+                log_tail = note
+                continue
+            runs.append((st.role, res))
+        update_state(task, rounds=rnd, head_sha=code_sha(wt))
+        guard_protected(task, wt, "The agents")  # before the gates: gates run scripts from the worktree
         passed, log_tail = run_gates(task, wt, require=b.gates)
-        log_run(task, agent, res, "gate_pass" if passed else "gate_fail")
+        for role, res in runs:
+            log_run(task, role, res, "gate_pass" if passed else "gate_fail")
         if passed:
             break
     else:
         stop(task, f"Gates failed {MAX_ROUNDS} rounds", f"See evidence/{task}/")
 
-    check_scope(task, wt, agent, roles)
+    check_scope(task, wt, [w["role"] for w in writers], roles)
 
     # Commit the gate evidence on the branch so the reviewer reads it and it reaches main with the code.
     sh(["git", "add", f"evidence/{task}"], cwd=wt, check=False)
@@ -639,25 +830,33 @@ def main(task):
     if sh(["git", "status", "--porcelain"], cwd=wt).stdout.strip():
         stop(task, "The worktree has uncommitted changes after the gates", "Check the worktree, commit or discard the changes")
 
-    # Reviewer: new read-only session, JSON per schema.
-    check_budget(task)
-    review_prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common)
-    diff_in = review_input(task, wt)
-    res = call_with_retry(review_prompt, wt, agent="reviewer", allowed=REVIEW_TOOLS,
-                          disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(), stdin=diff_in)
-    guard_protected(task, wt, "Reviewer", record=False)
-    review = parse_review(res) if res.ok else None
-    log_run(task, "reviewer", res, review["verdict"].lower() if review else "review_error")
-    record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
-    record["reviewed_sha"] = code_sha(wt)  # a review is valid only for this commit; changed code makes it STALE
-    (ROOT / f"evidence/{task}/review.json").write_text(
-        json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    if review is None:
-        stop(task, "The reviewer returned nothing readable", f"See evidence/{task}/review.json")
-    update_state(task, review=review["verdict"])
-    if review["verdict"] != "PASS":
-        stop(task, f"Review FAIL: {review.get('reasons', '')[:120]}", f"See evidence/{task}/review.json",
-             status="review_fail")
+    # Reviews: each read-only step the workflow draws (the reviewer when there is no workflow), in a new read-only
+    # session, JSON per schema. A workflow with no review step still gets the reviewer when the brief requires GT-REVIEW.
+    reviewers = [r["role"] for r in plan.get("review", [])]
+    if not reviewers and "GT-REVIEW" in [g.strip() for g in b.gates.split(",")]:
+        reviewers = ["reviewer"]
+    if not reviewers:
+        live_event(task, "review", note="the delivery workflow draws no review step")
+    for k, who in enumerate(reviewers):
+        check_budget(task)
+        review_prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common)
+        res = call_with_retry(review_prompt, wt, agent=who, allowed=REVIEW_TOOLS,
+                              disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(),
+                              stdin=review_input(task, wt))
+        guard_protected(task, wt, "Reviewer", record=False)
+        review = parse_review(res) if res.ok else None
+        log_run(task, who, res, review["verdict"].lower() if review else "review_error")
+        record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
+        record["reviewed_sha"] = code_sha(wt)  # a review is valid only for this commit; changed code makes it STALE
+        record["reviewer"] = who
+        (ROOT / f"evidence/{task}/review{'' if k == 0 else '-' + who}.json").write_text(
+            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if review is None:
+            stop(task, f"The reviewer ({who}) returned nothing readable", f"See evidence/{task}/review.json")
+        update_state(task, review=review["verdict"])
+        if review["verdict"] != "PASS":
+            stop(task, f"Review FAIL ({who}): {review.get('reasons', '')[:120]}", f"See evidence/{task}/review.json",
+                 status="review_fail")
 
     # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).
     sec_agent = roles.get("security_review", {}).get("agent", "security-reviewer")
@@ -693,7 +892,7 @@ def main(task):
     missing = required_gates_passed(task, wt, b.gates)
     if missing:
         stop(task, f"Required gates have not PASSed for this commit: {', '.join(missing)}", f"See evidence/{task}/summary.md")
-    if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")]:
+    if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")] or (flow and flow["approvals"]):
         stop(task, f"The task requires GT-HUMAN: waiting for {approver()} to approve before the merge",
              f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only task/{task}", status="waiting_human")
     sh(["git", "merge", "--ff-only", f"task/{task}"])

@@ -22,6 +22,30 @@ version a project records when it installs or upgrades the Kit.
   `07_Assurance/WORKFLOW_LOG.md`, and refuses a step out of order or DONE on an approval step. The hook blocks Claude
   from running `workflow.py approve` or `reject` and from editing the log, so only a person records an approval.
   Follow-the-file, not a BPMN engine.
+- Delivery workflow in BPMN, `.claude/delivery/WORKFLOW.bpmn` (protected), with `tools/delivery/delivery_flow.py`:
+  `check` (the BPMN rules plus drawing rules K01-K09: lanes are roles, steps prefixed `agent:`, `gate:`, `ci:`,
+  `approve:`, gates and CI as sub-processes whose `step:` tasks are gate commands with an output file, a pass and a
+  fail path after each gate, CI and approval), `export`, `plan`, four templates (`templates/workflows/`: standard,
+  docs-only, bugfix, hotfix) and `import` / `init`, which only a person runs (the hook blocks Claude) and which keep
+  every version and an approvals log. `cpk_init init --workflow` sets one up from the project's roles and gates. The
+  orchestrator copies the workflow into `evidence/<task>/workflow.bpmn` when a task starts (the task keeps that
+  version), adds its gates to the required gates and waits for the approver when it has an approval step. The
+  progress page has a Workflow page (the diagram, versions, templates, export, and a check of a file you pick), draws
+  each task on its own workflow with the live state, opens a gate or CI into its steps and output files, and marks an
+  output that was not produced. XML with a DOCTYPE or entities is refused.
+- The orchestrator runs the delivery workflow as drawn: the writing agents in order, or one parallel split whose
+  branches run in their own worktrees and branches (`koa:scope` per agent, no overlap, at most `max_parallel` at
+  once) and are merged back before the gates (a conflict or a change outside the scope stops the task and keeps the
+  branches); a failed gate is repaired by the agent its fail path names; the drawn read-only agents review. New
+  drawing rules K10 (the order the orchestrator runs; anything else is refused) and K11 (scopes of parallel agents),
+  K04 requires a `run_gates.sh` command and names the gate to define first, K05 requires CI steps to be jobs of
+  `ci.yml`. A fifth template, `parallel` (coder and tester at the same time). The Workflow page shows what the
+  orchestrator will run and an estimate of sessions, tokens and cost from `state/effort.csv`. A drawing guide with
+  right and wrong examples: `docs/delivery-workflow.md` and `docs/vi/workflow-giao-viec.md`.
+- GT-KB also runs `delivery_flow.py verify`: the current delivery workflow and the version each open task keeps are
+  checked against the gates and CI as they are now, so a change that renames or removes a gate or CI job a workflow
+  uses fails, naming each step it breaks. The orchestrator's stop for a task whose kept version no longer passes says
+  why and how to restart it.
 - Core rules 9 and 10: documents follow the output standard; a project workflow is followed step by step.
 - CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, issue templates and a pull request template.
 - Badges for CI, license and version at the top of the README.

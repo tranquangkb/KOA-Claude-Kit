@@ -78,6 +78,32 @@ all gates again and fast-forwards. A stop at any step writes one row to `OPEN.md
 Try the flow without spending: `CLAUDE_BIN=/path/to/fake-claude python3 tools/orchestrator/run_task.py T004` (a script
 that prints JSON like `claude -p --output-format json`). Details: `tools/orchestrator/README.md`.
 
+### Delivery workflow (BPMN)
+
+`.claude/delivery/WORKFLOW.bpmn` (protected) draws who does what for a task: the agents, the gates and CI, and where a
+person approves. `cpk_init init` gives a project without one a template (`--workflow standard|parallel|docs-only|bugfix|hotfix`;
+default standard, docs-only for document projects), built from its own roles and gates.
+
+- **Draw:** export the file from the Workflow page (or `delivery_flow.py export --out my.bpmn`), edit it in bpmn.io or
+  Camunda Modeler. Each lane is a role; each step's name starts with `agent:<role>`, `gate:<GT-NAME>`, `ci:<name>` or
+  `approve:<person>` and then a verb and a noun. A gate and CI are sub-processes: inside, each `step:<program>` is a
+  command of that gate in `gates/gates.yaml` and has an output file (a data object named with its path, where
+  `{task}` and `{stamp}` stand for the task and the gate run). A gateway with a pass path and a fail path follows each
+  gate, CI and approval. `delivery_flow.py check FILE` lists every broken rule (K01 to K09, after the BPMN rules).
+- **Check:** the Workflow page checks a file you pick and marks the shapes that break a rule; it stores nothing.
+- **Import:** only the approver, at a terminal: `python3 tools/delivery/delivery_flow.py import my.bpmn --by "Name"`.
+  It checks the file, asks to confirm, keeps the old version in `.claude/delivery/versions/` and adds a row to
+  `.claude/delivery/APPROVALS.md`. The hook blocks Claude from running it or writing in `.claude/delivery/`.
+- **Tasks:** the orchestrator copies the workflow to `evidence/<task>/workflow.bpmn` when a task starts, and that
+  task keeps this version; new tasks take the new one. It runs the agent steps as drawn (writing agents one after
+  another, or one parallel split with a branch, a worktree and a file scope each, joined before the gates), the
+  drawn gates as required gates, a failed gate's repair by the agent its fail path names, the drawn reviews, and
+  waits for the approver when there is an approval step. Drawing rules, examples and costs:
+  [docs/delivery-workflow.md](delivery-workflow.md).
+- **Progress page:** a task's diagram is drawn from its own workflow file, each shape coloured by what happened. A tap
+  on a gate or CI opens its steps, coloured by each command's result, and each output file; a file the step should
+  have written but did not is marked "not produced".
+
 ### 4. Work in a session with a person
 
 Open `claude` in the repo. Rules, hooks and protected paths still apply. Use a role as a subagent ("use the

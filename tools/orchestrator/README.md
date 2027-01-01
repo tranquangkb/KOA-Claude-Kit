@@ -24,6 +24,13 @@ python tools/orchestrator/run_task.py T001
    With the security pack on and sensitive files changed, `security-reviewer` runs too.
 7. Review PASS: rebase onto `main`, run all gates again, check every required gate PASSed for this commit, then
    `git merge --ff-only`. A task that requires GT-HUMAN waits for the approver.
+With a delivery workflow (`.claude/delivery/WORKFLOW.bpmn`, copied to `evidence/T###/workflow.bpmn` when the task
+starts), steps 3, 4 and 6 follow the drawing: the writing agents run one after another, or one parallel split runs
+its branches in worktrees `../wt-T###-partN` (branch `task/T###-partN`, at most `max_parallel` at once, each limited
+to its `koa:scope`) and merges them back (a conflict stops the task and keeps the branches); a failed gate is
+repaired by the agent its fail path points at; the drawn read-only agents review; a drawn approval waits for the
+approver. See [docs/delivery-workflow.md](../../docs/delivery-workflow.md).
+
 8. Each Claude call records cost in `state/effort.csv` and details (errors, refused commands, summary)
    in `evidence/T###/claude-runs.jsonl`. State is in `state.json`.
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
+import hashlib
 import json
 import os
 import pathlib
@@ -73,7 +74,7 @@ COPY = {
         "state/README.md", "tools/status/build_status.py", "tools/cpk/cpk_init.py",
         "tools/status/serve.py", "tools/status/live.py", "tools/status/redact.py", "tools/status/catalog.py",
         "tools/status/web/",
-        ".claude/hooks/log_agent.py",
+        ".claude/hooks/log_agent.py", "tools/delivery/delivery_flow.py", "templates/workflows/",
         "gates/koa-gate-map.yaml",
     ],
     "code": [
@@ -790,8 +791,8 @@ model: {ag['model']}{f"{chr(10)}effort: {ag['effort']}" if ag.get('effort') else
 
 JSCPD = ("need npx && npx --yes jscpd@5 --threshold 3 --min-lines 10 "
          "--ignore '**/node_modules/**,**/evidence/**,**/kb/**,**/dist/**,**/build/**,**/.claude/**,"
-         "**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,"
-         "**/templates/koa-output/**' .")
+         "**/tools/cpk/**,**/tools/orchestrator/**,**/tools/status/**,**/tools/delivery/**,**/tools/kb/**,**/tools/koa/**,**/examples/**,"
+         "**/templates/koa-output/**,**/templates/workflows/**' .")
 
 
 def gate_specs(roles: dict) -> list[dict]:
@@ -821,8 +822,10 @@ def gate_specs(roles: dict) -> list[dict]:
         "tests with coverage, threshold COV_MIN (roles.yaml project.coverage_min)", quick=False)
     add("GT-COMMIT", [("common", '"${PYTHON:-python3}" tools/cpk/check_commit_msg.py --range "${BASE_REF:-main}..HEAD"')],
         "commit and PR titles follow Conventional Commits")
-    add("GT-KB", [("common", '"${PYTHON:-python3}" tools/koa/koa.py check')],
-        "knowledge (KOA): approved items still match their sources; must-requirements tracked")
+    add("GT-KB", [("common", '"${PYTHON:-python3}" tools/koa/koa.py check'),
+                  ("common", '"${PYTHON:-python3}" tools/delivery/delivery_flow.py verify')],
+        "knowledge (KOA): approved items still match their sources; must-requirements tracked; the delivery workflow and "
+        "the versions open tasks keep still match the gates and CI")
     if roles["project"].get("measure") and is_code:
         add("GT-MEASURE", [("common", roles["project"]["measure"])], "measured against the baseline", quick=False, ci=False)
     for pid in roles.get("packs", []):
@@ -1257,6 +1260,8 @@ def do_init(o):
     for rel, text in seeds.items():
         if not (target / rel).exists():
             place(target, rel, text.encode("utf-8"), report, o.dry_run, layer="project")
+    seed_workflow(target, getattr(o, "workflow", None) or ("docs-only" if o.type == "doc" else "standard"),
+                  o.roles.get("humans", {}).get("approver", "approver"), report, o.dry_run)
 
     save_ledger(target, report.get("ledger", {}), o.dry_run)
     mode = " (dry run, nothing written)" if o.dry_run else ""
@@ -1266,6 +1271,26 @@ def do_init(o):
     print_report(report)
     print("Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files;"
           " run `python tools/cpk/cpk_init.py check --target .`")
+
+
+def seed_workflow(target: pathlib.Path, name: str, by: str, report: dict, dry: bool) -> None:
+    """A project with no delivery workflow gets one from a template, built from its own roles and gates."""
+    rel = ".claude/delivery/WORKFLOW.bpmn"
+    if name == "none" or (target / rel).exists():
+        return
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow  # noqa: PLC0415
+    text = delivery_flow.template(name, target)
+    place(target, rel, text.encode("utf-8"), report, dry, layer="project")
+    if dry:
+        return
+    ver = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    place(target, f".claude/delivery/versions/{ver}.bpmn", text.encode("utf-8"), report, dry, layer="project")
+    stamp = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    place(target, ".claude/delivery/APPROVALS.md", (
+        "# Delivery workflow approvals\n\nWritten by tools/delivery/delivery_flow.py; a person runs `import` or `init`. "
+        "Each row is a version of .claude/delivery/WORKFLOW.bpmn.\n\n| Date | Version | By | From | Note |\n|---|---|---|---|---|\n"
+        f"| {stamp} | {ver} | {by} | template {name} | set up by cpk_init |\n").encode("utf-8"), report, dry, layer="project")
 
 
 def merged_settings(target: pathlib.Path, roles: dict) -> str | None:
@@ -1433,6 +1458,9 @@ def do_apply(o):
     for rel, text in seeds.items():
         if not (target / rel).exists():
             place(target, rel, text.encode("utf-8"), report, o.dry_run, layer="project")
+    if (target / "tools/delivery/delivery_flow.py").exists() or (KIT / "tools/delivery/delivery_flow.py").exists():
+        seed_workflow(target, "docs-only" if roles["project"].get("type") == "doc" else "standard",
+                      roles.get("humans", {}).get("approver", "approver"), report, o.dry_run)
     save_ledger(target, report.get("ledger", {}), o.dry_run)
     print(f"Generated from roles.yaml{' (dry run)' if o.dry_run else ''}:")
     describe(roles)
@@ -1659,6 +1687,8 @@ def main():
     i.add_argument("--lang", choices=sorted(LANGS), help="language for people (default en)")
     i.add_argument("--sandbox", action="store_true", help="turn the sandbox on (macOS, Linux, WSL2)")
     i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
+    i.add_argument("--workflow", choices=["standard", "parallel", "docs-only", "bugfix", "hotfix", "none"],
+                   help="delivery workflow template when the project has none (default: standard; docs-only for doc projects)")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")
     i.add_argument("--from-proposal", help="use Claude's proposal (cpk_init.py propose), e.g. .cpk/proposal.json")

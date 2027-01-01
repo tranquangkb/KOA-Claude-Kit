@@ -80,7 +80,7 @@ Sau đó mọi việc đi theo cùng một vòng:
 1. Đọc `kb/summary.md`, trả lời `OPEN.md`, duyệt các mục tri thức bạn đồng ý: `python tools/koa/koa.py approve REQ-001 --by "<tên>"`.
 2. Đọc `PLAN.md` và task brief nháp trong `tasks/`; đổi `status: approved` ở task muốn bắt đầu.
 3. Chạy một task: `python tools/orchestrator/run_task.py T001`, hoặc làm trong Claude Code.
-4. Xem tiến độ, gate và chi phí: `python tools/status/build_status.py`, rồi mở `status/index.html`.
+4. Xem tiến độ, gate và chi phí trực tiếp: `python3 tools/status/serve.py`, rồi mở http://127.0.0.1:8765 (xem bên dưới).
 5. Cứ 20 lần chạy, audit agent gợi ý model rẻ hơn hoặc mạnh hơn cho từng vai và rule nên gọn lại (`cpk_init.py audit`);
    không gì đổi tới khi bạn chạy lệnh `cpk_init.py models` mà nó đưa. Xem [model từng vai và audit](docs/vi/van-hanh.md#model-cho-từng-vai).
 
@@ -88,6 +88,36 @@ Trong Claude Code, `/cpk-init` dẫn qua `start` ngay trong khung chat.
 
 **Xem trọn một lượt:** [examples/](examples/README.vi.md) có một dự án chỉ có tài liệu và một dự án đã có code chạy
 qua `start`, kèm mọi file Kit viết ra và script chạy lại không cần mạng.
+
+## Trang tiến độ
+
+`python3 tools/status/serve.py` mở một trang trực tiếp ở http://127.0.0.1:8765, đọc những gì Kit đã ghi ra và tự
+cập nhật 5 giây một lần:
+
+![Bảng: task chia bốn cột kèm kết quả gate](docs/images/progress-board.png)
+
+![Workflow của một task: làn theo vai, gate có nhánh đạt và trượt, CI, người duyệt](docs/images/progress-workflow.png)
+
+*Hai ảnh dùng dữ liệu bịa của bản demo.*
+
+- **Bảng:** task chia bốn cột (chưa chạy, đang chạy, bị chặn, xong) kèm kết quả gate, số vòng sửa và chi phí; có ô
+  tìm kiếm, menu trái thu gọn thành biểu tượng, nút quay lại, giao diện sáng và tối.
+- **Task:** sơ đồ các bước theo kiểu BPMN (bấm vào một ô để xem đầu vào, đầu ra), lịch sử, các agent, các lượt gate
+  và các lượt GitHub Actions.
+- **Agent, lượt gate, lượt CI:** agent con đã làm gì từng bước; mỗi lệnh gate kèm công cụ, mã thoát, thời gian và lỗi
+  tìm thấy; mỗi job CI trong `ci.yml` kèm các bước, gate và artifact. Gate không chạy ghi "not run" kèm lý do.
+- **Workflow:** workflow giao việc của dự án (`.claude/delivery/WORKFLOW.bpmn`) kèm các phiên bản và lần duyệt, năm
+  mẫu, nút xuất file cho bpmn.io hoặc Camunda, kiểm một file bạn chọn, orchestrator sẽ chạy gì (agent lần lượt hay
+  song song) và một lượt tốn bao nhiêu. Nhập phiên bản mới là lệnh của người duyệt ở terminal; mỗi task giữ phiên bản
+  lúc nó bắt đầu. Cách vẽ: [docs/vi/workflow-giao-viec.md](docs/vi/workflow-giao-viec.md).
+- **Gates:** mọi gate theo thứ tự chạy, chạy khi nào, job CI nào chạy nó, lệnh theo từng stack và file nó ghi ra, đọc
+  từ `gates/` và `.github/workflows/ci.yml`.
+
+Trang không gọi model nên không tốn token. Trang chỉ mở trên máy này (`--lan` cho điện thoại trong cùng mạng vào, cần
+mã truy cập), chỉ đọc, che bí mật trước khi hiện, và log trực tiếp trong `.cpk/live/` không vào git. Dữ liệu CI lấy
+bằng `gh api` (chỉ đọc) khi `gh` đã đăng nhập. Trang tĩnh (`tools/status/build_status.py`, rồi mở
+`status/index.html`) vẫn dùng được khi không chạy server. Chi tiết:
+[docs/vi/van-hanh.md](docs/vi/van-hanh.md#5-xem-kết-quả).
 
 ## Bên trong có gì
 
@@ -121,6 +151,7 @@ tiết: [docs/vi/cai-dat.md](docs/vi/cai-dat.md#nâng-cấp-kit).
 | Cài theo hệ điều hành, công cụ gate, mọi tùy chọn, dự án đã có Kit, nâng cấp | [docs/vi/cai-dat.md](docs/vi/cai-dat.md) |
 | Hai lớp, ai sửa gì, làm việc hằng ngày, trang trạng thái, token và chi phí | [docs/vi/van-hanh.md](docs/vi/van-hanh.md) |
 | Stack, gói, `roles.yaml`, thêm stack, gate, CI, SharePoint | [docs/vi/cau-hinh.md](docs/vi/cau-hinh.md) |
+| Workflow giao việc (BPMN): mẫu, luật vẽ kèm ví dụ, agent song song, thêm gate và job CI | [docs/vi/workflow-giao-viec.md](docs/vi/workflow-giao-viec.md) |
 | Tri thức (KOA): mã, trạng thái, câu trích, duyệt, gói Markdown, workflow dự án (BPMN), chuẩn đầu ra, GT-KB | [docs/vi/koa.md](docs/vi/koa.md) |
 | Lớp bảo vệ, việc chờ người duyệt, xử lý sự cố, giới hạn | [docs/vi/an-toan.md](docs/vi/an-toan.md) |
 | Orchestrator chi tiết, thử bằng Claude giả (tiếng Anh) | [tools/orchestrator/README.md](tools/orchestrator/README.md) |
