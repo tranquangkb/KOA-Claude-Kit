@@ -232,6 +232,87 @@ async function tableView(key, cols) {
   return [h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.length ? rows : empty("Nothing here")))];
 }
 
+// ---------- popup for a shape in a workflow diagram ----------
+
+const lines = (text, n) => { const l = String(text || "").split("\n"); return l.slice(0, n).join("\n") + (l.length > n ? "\n…" : ""); };
+const tail = (text, n) => { const l = String(text || "").trimEnd().split("\n"); return (l.length > n ? "…\n" : "") + l.slice(-n).join("\n"); };
+let modalPushed = false;
+
+function closeModal(fromHistory) {
+  const m = document.getElementById("modal");
+  if (!m) return;
+  m.remove();
+  document.body.classList.remove("modal-open");
+  if (modalPushed && !fromHistory) { modalPushed = false; history.back(); }
+  modalPushed = false;
+}
+window.addEventListener("popstate", () => closeModal(true));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+async function nodeBody(n) {
+  const sec = (label, ...kids) => h("section", {}, h("h3", {}, label), kids);
+  let m;
+  if (n.link && (m = n.link.match(/^#\/task\/([^/]+)\/agent\/(.+)$/))) {
+    const a = await api(`agent/${m[1]}/${m[2]}`);
+    const s = a.summary || {};
+    const facts = [`${s.file_count || 0} files changed`, `${s.command_count || 0} commands`,
+      s.tests_passed || s.tests_failed ? `tests ${s.tests_passed} passed${s.tests_failed ? `, ${s.tests_failed} failed` : ""}` : null,
+      `${s.error_count || 0} errors`, s.seconds ? `took ${dur(s.seconds)}` : null].filter(Boolean).join(" · ");
+    return [h("div", { class: "m-head" }, chip(a.status), h("b", {}, `${m[1]} · ${a.agent}`)),
+      sec("Input", h("pre", { class: "short" }, lines(a.task, 8) || "-")),
+      sec("Output", h("p", { class: "m-result" + (a.status === "failed" ? " bad" : "") },
+        a.status === "running" ? "Still running." : (s.result || "No answer recorded.")), h("p", { class: "muted" }, facts),
+        a.output ? h("pre", { class: "short" }, lines(a.output, 12)) : null)];
+  }
+  if (n.link && (m = n.link.match(/^#\/task\/([^/]+)\/gate\/(.+)$/))) {
+    const g = await api(`gate/${m[1]}/${m[2]}`);
+    const res = [...g.text.matchAll(/^(GT-[A-Z0-9]+)\s+(PASS|FAIL|NOT_RUN)/gm)].map((x) => chip(`${x[1].slice(3)} ${x[2]}`, TONE[x[2]]));
+    return [h("div", { class: "m-head" }, chip(n.state === "failed" ? "failed" : "done"), h("b", {}, `${m[1]} · gates`)),
+      sec("Input", h("p", {}, "The gate script on this commit", n.sub ? ` (${n.sub})` : "")),
+      sec("Output", h("div", { class: "chips" }, res), h("pre", { class: "short" }, tail(g.text, 14)))];
+  }
+  if (n.link && (m = n.link.match(/^#\/ci\/run\/(\d+)$/))) {
+    const r = await api(`ci/run/${m[1]}`);
+    return [h("div", { class: "m-head" }, chip(n.state === "todo" ? "queued" : n.state), h("b", {}, n.label)),
+      sec("Input", h("p", {}, `Commit ${n.sub || "-"}`)),
+      sec("Output", h("ul", { class: "rows" }, r.jobs.map((j) => h("li", {}, chip(j.conclusion || j.status), h("span", {}, j.name)))))];
+  }
+  // a shape with no page of its own: a step of an agent, a gateway, a step still to come
+  return [h("div", { class: "m-head" }, chip(n.state === "todo" ? "not started" : n.state, n.state === "todo" ? "idle" : undefined), h("b", {}, n.label)),
+    n.title || n.sub ? h("pre", { class: "short" }, n.title || n.sub) : null,
+    n.state === "todo" ? h("p", { class: "muted" }, "This step has not happened yet.") : null];
+}
+
+FLOW.open = async (n) => {
+  closeModal();
+  const box = h("div", { class: "m-body" }, h("p", { class: "muted" }, "Loading…"));
+  const modal = h("div", { id: "modal", onclick: (e) => { if (e.target.id === "modal") closeModal(); } },
+    h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": n.label },
+      h("div", { class: "m-bar" },
+        n.link ? h("a", { class: "icon expand", href: n.link, title: "Open the full detail", "aria-label": "Open the full detail",
+          onclick: () => closeModal(true) },
+          h("span", { class: "sr" }, "Open the full detail")) : h("span", {}),
+        h("button", { class: "icon", title: "Close", "aria-label": "Close", onclick: () => closeModal() }, "✕")),
+      box));
+  const ex = modal.querySelector(".expand");
+  if (ex) ex.prepend(svgIcon("M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"));
+  document.body.append(modal);
+  document.body.classList.add("modal-open");
+  try { history.pushState({ modal: 1 }, ""); modalPushed = true; } catch { modalPushed = false; }
+  try { box.replaceChildren(...[await nodeBody(n)].flat(Infinity).filter(Boolean)); }
+  catch (e) { box.replaceChildren(h("p", { class: "bad" }, e.message)); }
+};
+
+function svgIcon(d) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", d);
+  svg.append(p);
+  return svg;
+}
+
 // ---------- routing ----------
 
 const ROUTES = [
@@ -283,6 +364,7 @@ document.getElementById("back").addEventListener("click", () => {
   else location.hash = parent(location.hash.replace(/^#\/?/, ""));
 });
 window.addEventListener("hashchange", () => {
+  if (document.getElementById("modal")) { document.getElementById("modal").remove(); document.body.classList.remove("modal-open"); modalPushed = false; }
   steps = goingBack ? Math.max(0, steps - 1) : steps + 1;
   goingBack = false;
   render(false);

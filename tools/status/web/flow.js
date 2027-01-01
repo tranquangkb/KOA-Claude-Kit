@@ -88,7 +88,7 @@ const FLOW = (() => {
     const sm = a.summary || { steps: [] };
     const lanes = ["Reads", "Changes", "Commands"];
     const lane = (tool) => /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool) ? 1 : /^(Bash)$/.test(tool) ? 2 : 0;
-    const nodes = [{ lane: 0, kind: "start", label: "Asked", state: "done" }];
+    const nodes = [{ lane: 0, kind: "start", label: "Asked", state: "done", title: a.task || "" }];
     const edges = [];
     let pending = "";
     const add = (n, label) => { edges.push({ from: nodes.length - 1, to: nodes.length, label }); nodes.push(n); };
@@ -108,7 +108,8 @@ const FLOW = (() => {
         title: [...st.items, st.note].filter(Boolean).join("\n"), state: st.ok === false ? "failed" : "done" }, pending);
       pending = "";
       if (l === 2 && GATE_CMD.test(st.target || "")) {
-        add({ lane: 2, kind: "gateway", label: st.ok === false ? "Failed" : "Passed", state: st.ok === false ? "failed" : "done" });
+        add({ lane: 2, kind: "gateway", label: st.ok === false ? "Failed" : "Passed", state: st.ok === false ? "failed" : "done",
+          title: [st.target, st.note].filter(Boolean).join("\n") });
         pending = st.ok === false ? "no, fix" : "yes";
       }
     }
@@ -116,7 +117,8 @@ const FLOW = (() => {
     const failed = /fail|error/.test(a.status || "");
     if (running) add({ lane: 0, kind: "task", label: "Working", sub: "updates by itself", state: "running" }, pending);
     add({ lane: 0, kind: "end", label: running ? "Answer" : failed ? "Failed" : "Answered",
-      state: running ? "todo" : failed ? "failed" : "done", sub: sm.result }, running ? "" : pending);
+      state: running ? "todo" : failed ? "failed" : "done", sub: sm.result,
+      title: running ? "" : String(a.output || sm.result || "").split("\n").slice(0, 14).join("\n") }, running ? "" : pending);
     return { lanes, nodes, edges };
   }
 
@@ -166,7 +168,12 @@ const FLOW = (() => {
           s("text", { x, y: y + R + 15, class: "t2", "text-anchor": "middle" }, cut(n.label, 20)));
       }
       shape.prepend(s("title", {}, [n.label, n.title || n.sub, n.state === "todo" ? "not started" : n.state].filter(Boolean).join("\n")));
-      svg.append(n.link ? s("a", { href: n.link, class: "node-link" }, shape) : shape);
+      // a tap opens a short view over the page (FLOW.open, set by app.js); without it the link opens the full page
+      const el = s("a", { href: n.link || "#", class: "node-link", tabindex: 0 }, shape);
+      el.addEventListener("click", (ev) => {
+        if (FLOW.open) { ev.preventDefault(); FLOW.open(n); } else if (!n.link) ev.preventDefault();
+      });
+      svg.append(el);
     });
     const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
     // open the diagram where the work is now: the running shape, else the last one that happened
@@ -176,8 +183,8 @@ const FLOW = (() => {
     setTimeout(() => { if (wrap.clientWidth && W > wrap.clientWidth) wrap.scrollLeft = Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2); }, 0);
     return h("div", { class: "panel flowpanel" }, h("h2", {}, caption),
       wrap,
-      h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to open its output.")));
+      h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
   }
 
-  return { task, agent, draw };
+  return { task, agent, draw, open: null };
 })();
