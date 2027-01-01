@@ -413,6 +413,8 @@ def gates_and_review(tmp: pathlib.Path, mono: pathlib.Path, rt) -> None:
     script = gates.read_text(encoding="utf-8")
 
     def guard(**env):
+        # CI sets these two for its own pull request.
+        env = {"BASE_REF": "main", "GUARD_APPROVED": "", **env}
         r = sh(["bash", "gates/run_gates.sh", "--only", "GT-GUARD", "--task", "T7"], wt, env=env)
         return r.returncode, r.stdout
 
@@ -468,7 +470,7 @@ def gates_and_review(tmp: pathlib.Path, mono: pathlib.Path, rt) -> None:
     ok(not rt.uncommitted(wt) and not (wt / "evidence/calls").exists(),
        "the gate logs of the Stop hook do not count as a change, for the hook or for the orchestrator")
     write(wt, "backend/app/new.py", "y = 2\n")
-    sh(stop, wt, "{}")
+    sh(stop, wt, "{}", env={"CPK_REQUIRE": ""})
     sh(stop, wt, "{}", env={"CPK_REQUIRE": "GT-BUILD, GT-REVIEW"})
     calls = (wt / "evidence/calls").read_text(encoding="utf-8").splitlines()
     ok(rt.uncommitted(wt) and calls == ["--quick", "--quick --only GT-BUILD,GT-REVIEW,GT-GUARD"],
