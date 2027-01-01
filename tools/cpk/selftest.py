@@ -122,6 +122,29 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
         ok(summ.get("tests_passed") == 12 and summ.get("result", "").startswith("12 passed")
            and steps == [{"tool": "Bash", "target": "pytest -q", "ok": False, "note": "1 failed"}],
            "the agent page sums up a run (result, tests, steps) from the log and its transcript, without a model")
+        ev = site / "evidence/T001"
+        ev.mkdir(parents=True, exist_ok=True)
+        (ev / "20270101-120000.log").write_text(
+            "== GT-BUILD: for_stack python && need_py pytest && python -m pytest -q\npytest 8.3.4\n"
+            "src/a.py:14: E-ROUND ERROR float used for money\n2 failed, 39 passed\n-- exit 1 in 5s\n", encoding="utf-8")
+        with open(ev / "summary.md", "a", encoding="utf-8") as sm:
+            sm.write("## 20270101-120000 sha=abc\nGT-BUILD FAIL\n")
+        gd = json.loads(get("/api/gate/T001/20270101-120000.log")[1] or "{}")
+        c0 = (gd.get("checks") or [{}])[0]
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/board")
+        with urllib.request.urlopen(req, timeout=5) as res:  # noqa: S310  (local test server)
+            tag = res.headers.get("ETag", "")
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/board",  # noqa: S310
+                                                          headers={"If-None-Match": tag}), timeout=5)
+            same = 200
+        except urllib.error.HTTPError as e:
+            same = e.code
+        ok(c0.get("tool") == "pytest" and c0.get("version") == "8.3.4" and c0.get("exit") == 1 and c0.get("seconds") == 5
+           and c0.get("counts") == {"failed": 2, "passed": 39}
+           and c0.get("findings") == [{"file": "src/a.py", "line": 14, "rule": "E-ROUND", "severity": "ERROR",
+                                       "message": "float used for money"}] and tag and same == 304,
+           "the gate page reads tool, version, exit code, time, counts and findings from the log; an unchanged answer is 304")
         ok(set(cols) == {"todo", "running", "blocked", "done"} and any(t["id"] == "T001" for c in cols.values()
                                                                         for t in c["tasks"])
            and t1.get("history") and ag.get("status") == "done" and get("/")[0] == 200 and get("/app.js")[0] == 200

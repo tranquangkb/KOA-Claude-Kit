@@ -36,6 +36,7 @@ PROJECT = _project_name()
 # Display order and label of each state.
 STATUS = {
     "blocked": ("Blocked", "bad"), "review_fail": ("Review failed", "bad"),
+    "waiting_human": ("Waiting for the approver", "warn"),
     "review": ("In review", "warn"), "doing": ("In progress", "warn"),
     "approved": ("Ready to run", "idle"), "draft": ("Draft", "idle"),
     "merged": ("Merged", "good"), "dropped": ("Dropped", "idle"),

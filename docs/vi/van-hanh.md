@@ -109,8 +109,12 @@ http://127.0.0.1:8765, tự đọc lại 5 giây một lần:
   đạt hay trượt, số lỗi, thời gian và token. Bên dưới là các bước agent đã làm (đọc, sửa, chạy), bước lỗi được tô đỏ;
   các bước lấy từ transcript của agent con khi Claude Code cho biết đường dẫn, nếu không thì lấy từ lệnh và file có
   trong câu trả lời. Câu trả lời và yêu cầu đầy đủ được gập ở cuối. Tất cả đọc từ log, không gọi model.
-- **CI:** log gate trong `evidence/<task>/`, và lượt chạy, job, log của GitHub Actions đọc bằng `gh api` (chỉ GET;
-  cần `gh` đã đăng nhập).
+- **Gate:** mỗi lệnh có gate, công cụ và phiên bản, mã thoát, thời gian, số đạt và trượt, danh sách lỗi (file:dòng,
+  rule, mức độ, nội dung), đọc từ `evidence/<task>/<stamp>.log`; `run_gates.sh` ghi mã thoát và thời gian sau mỗi lệnh.
+  Log đầy đủ tải dần từng trang.
+- **CI:** lượt chạy GitHub Actions kèm workflow, trigger, nhánh, commit, lần chạy lại và thời gian; từng job với các
+  bước, thời gian và chú thích; artifact; log job tải dần từng trang. Đọc bằng `gh api` (chỉ GET; cần `gh` đã đăng nhập).
+- **Tự cập nhật:** server đánh dấu mỗi câu trả lời (ETag), nên lần cập nhật không có gì mới thì trang giữ nguyên.
 - **Bố cục:** menu trái hiện icon kèm tên, hoặc chỉ icon (nút menu để chuyển; trên điện thoại menu mở đè lên trang).
   Nút mặt trời hoặc mặt trăng đổi giữa theme sáng và tối; khi bạn chưa chọn, trang theo hệ thống. Cả hai lựa chọn được
   nhớ trong trình duyệt này.

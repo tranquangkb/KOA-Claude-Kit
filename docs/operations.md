@@ -111,8 +111,13 @@ http://127.0.0.1:8765, read again every 5 seconds:
   failed steps marked; the steps come from the sub-agent's transcript when Claude Code names one, else from the
   commands and files its answer lists. The full answer and request are folded at the bottom. All of it is read from
   the log, with no model call.
-- **CI:** gate logs from `evidence/<task>/`, and GitHub Actions runs, jobs and logs read with `gh api` (GET only;
-  needs `gh` signed in).
+- **Gates:** per command its gate, tool and version, exit code, time, passed and failed counts and findings
+  (file:line, rule, severity, message), read from `evidence/<task>/<stamp>.log`; `run_gates.sh` writes the exit code
+  and time after each command. The full log loads a page at a time.
+- **CI:** GitHub Actions runs with workflow, trigger, branch, commit, attempt and time; each job with its steps,
+  times and annotations; the artifacts; job logs a page at a time. Read with `gh api` (GET only; needs `gh`
+  signed in).
+- **Refresh:** the server marks each answer (ETag), so a refresh that finds nothing new changes nothing on the page.
 - **Layout:** the left menu shows icons and names, or icons only (the menu button switches; on a phone it opens over
   the page). The sun or moon button switches between the light and the dark theme; until you pick one the page
   follows the system. Both choices are kept in this browser.

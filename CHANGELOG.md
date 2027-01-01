@@ -14,7 +14,9 @@ version a project records when it installs or upgrades the Kit.
   started, running, blocked, done), a BPMN-style workflow diagram of each task (lanes by role, gateways for
   gate, CI and review results, repair loops, steps still to come) and of each agent run, drawn as SVG from the logs;
   each task's step history, a summary of each sub-agent or orchestrator run (result,
-  files changed, commands, tests, gates, errors, time, tokens) with its steps and the full answer folded, local gate logs, and GitHub Actions runs and logs read with `gh api` (GET only). A left menu that folds to
+  files changed, commands, tests, gates, errors, time, tokens) with its steps and the full answer folded, gate runs with each command's tool, version, exit code, time, counts and findings, and GitHub Actions runs
+  with jobs, steps, times, annotations and artifacts, read with `gh api` (GET only). `run_gates.sh` logs each command's
+  exit code and time. A left menu that folds to
   icons (on a phone it opens over the page), a Back button, a search box, light and dark themes (the system decides
   until you pick one), refresh every 5 seconds. The hook `.claude/hooks/log_agent.py` and the
   orchestrator record agent runs in `.cpk/live/` (ignored by git). No model is called, so it costs no tokens. Secrets

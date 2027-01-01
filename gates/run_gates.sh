@@ -34,7 +34,8 @@ run() {
   name="$1"; shift; bad=0; missing=""; failed=""
   for c in "$@"; do
     echo "== $name: $c" >>"$LOG"
-    res=$(bash -c "$c" 2>&1); rc=$?; printf '%s\n' "$res" >>"$LOG"
+    t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?; printf '%s\n' "$res" >>"$LOG"
+    echo "-- exit $rc in $(( $(date +%s) - t0 ))s" >>"$LOG"  # read by the progress page (tools/status/serve.py)
     if [ $rc -eq 99 ]; then missing="$missing; $(printf '%s' "$res" | grep -o 'NOT_RUN: .*' | tail -1 | cut -c10-)"
     elif [ $rc -ne 0 ]; then bad=1; failed="$failed
 == $c

@@ -185,11 +185,11 @@ const FLOW = (() => {
     const wrap = h("div", { class: "flowwrap" }, svg);
     const target = () => Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2);
     wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
-    setTimeout(() => {  // first open: go to the step running now; a refresh: stay where the person left it
+    wrap._place = () => {  // first open: the step running now; later: where the person left it (see settle)
       if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
       wrap.scrollLeft = key && key in pos ? pos[key] : target();
       if (key) pos[key] = wrap.scrollLeft;
-    }, 0);
+    };
     const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
       onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
     return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
@@ -197,5 +197,8 @@ const FLOW = (() => {
       h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
   }
 
-  return { task, agent, draw, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
+  // called right after the diagram is in the page, before the browser paints
+  const settle = (root) => { for (const w of root.querySelectorAll(".flowwrap")) if (w._place) w._place(); };
+
+  return { task, agent, draw, settle, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
 })();

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import html
 import http.server
 import json
@@ -36,7 +37,7 @@ from redact import redact  # noqa: E402
 
 ROOT = build_status.ROOT
 WEB = HERE / "web"
-COLUMNS = {"todo": ("Not started", ("draft", "approved")), "running": ("Running", ("doing", "review")),
+COLUMNS = {"todo": ("Not started", ("draft", "approved")), "running": ("Running", ("doing", "review", "waiting_human")),
            "blocked": ("Blocked", ("blocked", "review_fail")), "done": ("Done", ("merged", "dropped"))}
 LOG_MAX = 200_000
 CI_CACHE: dict[str, tuple[float, object]] = {}
@@ -199,10 +200,70 @@ def agent_detail(task: str, name: str) -> dict:
     return {"file": name, "task_id": task, **rec, "summary": agent_summary(rec)}
 
 
-def gate_log(task: str, name: str) -> dict:
+FINDING = re.compile(r"^\s*(?P<file>[\w./@-]+\.[A-Za-z0-9]{1,8}):(?P<line>\d+)(?::\d+)?:?\s+(?P<rest>.+)$")
+SEVERITY = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|ERROR|WARNING|WARN|INFO)\b", re.I)
+COUNTS = [(re.compile(r"\b(\d+) passed\b"), "passed"), (re.compile(r"\b(\d+) failed\b"), "failed"),
+          (re.compile(r"\b(\d+) (?:errors?|issues?|problems?)\b", re.I), "findings"),
+          (re.compile(r"leaks found: (\d+)"), "findings")]
+
+
+def tool_of(cmd: str) -> str:
+    """The program a gate command runs, after the for_stack and need guards."""
+    parts = [p.strip().lstrip("!").strip() for p in re.split(r"&&|;", cmd) if p.strip()]
+    parts = [p for p in parts if not re.match(r"^(for_stack|need|need_py|!|if|then|else|fi)\b", p)] or parts
+    words = (parts[0].split() if parts else []) or ["?"]
+    if words[0] in ("python", "python3", "py", "npx", "uv", "uvx", "poetry", "pnpm", "npm", "yarn", "bash", "sh"):
+        rest = [w for w in words[1:] if not w.startswith("-") and w not in ("run", "exec")]
+        return rest[0] if rest else words[0]
+    return words[0]
+
+
+def gate_detail(task: str, name: str) -> dict:
+    """One gate run: per command its gate, tool, exit code, time, counts and findings; the whole log too."""
     f = ROOT / "evidence" / task / name
     text = f.read_text(encoding="utf-8", errors="replace")
-    return {"file": name, "task": task, "text": redact(text[-LOG_MAX:]), "cut": len(text) > LOG_MAX}
+    stamp = name.removesuffix(".log")
+    results = next((r["results"] for r in gate_runs(task) if r["stamp"] == stamp), [])
+    checks: list[dict] = []
+    cur = None
+    for line in text.splitlines():
+        m = re.match(r"^== (GT-[A-Z0-9]+): (.*)$", line)
+        if m:
+            cur = {"gate": m.group(1), "command": redact(m.group(2))[:400], "tool": tool_of(m.group(2)),
+                   "exit": None, "seconds": None, "version": "", "counts": {}, "findings": [], "lines": 0}
+            checks.append(cur)
+            continue
+        if cur is None:
+            continue
+        m = re.match(r"^-- exit (\d+) in (\d+)s$", line)
+        if m:
+            cur["exit"], cur["seconds"] = int(m.group(1)), int(m.group(2))
+            continue
+        cur["lines"] += 1
+        if not cur["version"] and ((v := re.search(r"(?i)\bversion\s*:?\s*v?(\d+\.\d+(?:\.\d+)?)", line))
+                                   or (v := re.match(rf"^{re.escape(cur['tool'])}\s+v?(\d+\.\d+(?:\.\d+)?)\s*$", line.strip(), re.I))):
+            cur["version"] = v.group(1)
+        for rx, key in COUNTS:
+            for n in rx.findall(line):
+                cur["counts"][key] = cur["counts"].get(key, 0) + int(n)
+        if len(cur["findings"]) < 100 and (fm := FINDING.match(line)):
+            rest = fm.group("rest")
+            rule = re.match(r"^\[?([A-Z]{1,5}\d{1,5}|[a-z][\w-]+/[\w-]+|[\w.-]+-[\w.-]+)\]?:?\s+", rest)
+            sev = SEVERITY.search(rest)
+            cur["findings"].append({"file": fm.group("file"), "line": int(fm.group("line")),
+                                    "rule": rule.group(1) if rule else "",
+                                    "severity": sev.group(1).upper() if sev else "",
+                                    "message": redact(SEVERITY.sub("", rest[rule.end():] if rule else rest, count=1).strip())[:240]})
+    for c in checks:
+        if c["exit"] is None:
+            c["note"] = "exit code and time not in this log (written by an older run_gates.sh)"
+        c["result"] = "NOT_RUN" if c["exit"] == 99 else "FAIL" if c["exit"] not in (None, 0) else "PASS" if c["exit"] == 0 else ""
+    return {"file": name, "task": task, "stamp": stamp, "results": results, "checks": checks,
+            "text": redact(text[-LOG_MAX:]), "cut": len(text) > LOG_MAX}
+
+
+def gate_log(task: str, name: str) -> dict:
+    return gate_detail(task, name)
 
 
 # ---------- GitHub Actions (read-only, through gh) ----------
@@ -246,14 +307,52 @@ def ci_runs(task: str) -> dict:
     return {"repo": repo, "runs": runs, "note": ""}
 
 
+def secs_between(a: str, b: str):
+    try:
+        return int((dt.datetime.fromisoformat(b.replace("Z", "+00:00")) -
+                    dt.datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds())
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def ci_jobs(run_id: int) -> dict:
+    """A run: workflow, trigger, branch and commit, attempt, time; each job with its steps, time and annotations;
+    the artifacts. Read-only GitHub calls."""
     repo = github_repo()
+    run = gh_get(f"repos/{repo}/actions/runs/{run_id}")
     data = gh_get(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=50")
-    return {"run": run_id, "jobs": [{"id": j["id"], "name": j.get("name", ""), "status": j.get("status", ""),
-                                     "conclusion": j.get("conclusion") or "",
-                                     "steps": [{"name": s.get("name", ""), "conclusion": s.get("conclusion") or
-                                                s.get("status", "")} for s in j.get("steps") or []]}
-                                    for j in data.get("jobs", [])]}
+    try:
+        arts = gh_get(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=50").get("artifacts", [])
+    except (RuntimeError, subprocess.SubprocessError, json.JSONDecodeError):
+        arts = []
+    jobs = []
+    for j in data.get("jobs", []):
+        notes = []
+        if j.get("conclusion") and j.get("conclusion") != "success":
+            try:
+                notes = gh_get(f"repos/{repo}/check-runs/{j['id']}/annotations?per_page=50")
+            except (RuntimeError, subprocess.SubprocessError, json.JSONDecodeError):
+                notes = []
+        jobs.append({"id": j["id"], "name": j.get("name", ""), "status": j.get("status", ""),
+                     "conclusion": j.get("conclusion") or "", "runner": j.get("runner_name") or "",
+                     "seconds": secs_between(j.get("started_at"), j.get("completed_at")),
+                     "steps": [{"name": st.get("name", ""), "number": st.get("number"),
+                                "conclusion": st.get("conclusion") or st.get("status", ""),
+                                "seconds": secs_between(st.get("started_at"), st.get("completed_at"))}
+                               for st in j.get("steps") or []],
+                     "annotations": [{"level": a.get("annotation_level", ""), "file": a.get("path", ""),
+                                      "line": a.get("start_line"), "title": redact(a.get("title") or ""),
+                                      "message": redact((a.get("message") or "")[:400])} for a in notes
+                                     if isinstance(a, dict)]})
+    return {"run": run_id, "workflow": run.get("name", ""), "event": run.get("event", ""),
+            "branch": run.get("head_branch", ""), "sha": (run.get("head_sha") or "")[:8],
+            "title": redact(run.get("display_title") or ""), "attempt": run.get("run_attempt", 1),
+            "status": run.get("status", ""), "conclusion": run.get("conclusion") or "",
+            "at": run.get("created_at", ""), "seconds": secs_between(run.get("run_started_at") or run.get("created_at"),
+                                                                     run.get("updated_at")),
+            "jobs": jobs,
+            "artifacts": [{"name": a.get("name", ""), "bytes": a.get("size_in_bytes", 0), "expired": a.get("expired", False)}
+                          for a in arts]}
 
 
 def ci_log(job_id: int) -> dict:
@@ -284,7 +383,7 @@ ROUTES = [
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/flow.js": ("flow.js", "text/javascript; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8")}
-HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache",
            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
                                       "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
 
@@ -297,11 +396,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # quiet
         pass
 
-    def send(self, code: int, body: bytes, ctype: str) -> None:
+    def send(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        for k, v in HEADERS.items():
+        for k, v in {**HEADERS, **(extra or {})}.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
@@ -329,7 +428,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.deny(404, "not found")
                 except Exception as e:  # noqa: BLE001
                     return self.deny(500, html.escape(redact(str(e))[:300]))
-                return self.send(200, body, "application/json; charset=utf-8")
+                tag = '"' + hashlib.sha1(body).hexdigest()[:20] + '"'  # noqa: S324  (a change marker, not security)
+                if self.headers.get("If-None-Match") == tag:
+                    return self.send(304, b"", "application/json; charset=utf-8", {"ETag": tag})
+                return self.send(200, body, "application/json; charset=utf-8", {"ETag": tag})
         return self.deny(404, "not found")
 
     def do_POST(self):  # noqa: N802  (read-only server)
