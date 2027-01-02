@@ -1286,7 +1286,7 @@ subprocess.run(["git", "add", "app"]); subprocess.run(["git", "commit", "-q", "-
 out()
 """)
     fake.chmod(0o755)
-    env = {"CLAUDE_BIN": str(fake), "FAKE_LOG": str(log), "RETRY_WAIT": "0", "LIMIT_MARGIN": "1", "CPK_TASK": ""}
+    env = {"CLAUDE_BIN": str(fake), "FAKE_LOG": str(log), "RETRY_WAIT": "0", "LIMIT_MARGIN": "1", "CPK_TASK": "", "BASE_REF": ""}
 
     def mode(tid, m):
         pathlib.Path(f"{log}.{tid}").write_text(m)
