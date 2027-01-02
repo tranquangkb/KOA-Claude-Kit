@@ -1045,7 +1045,7 @@ def existing_project(tmp: pathlib.Path, rt) -> None:
 
     def gate():
         r = sh(["bash", "gates/run_gates.sh", "--only", "none", "--task", "K1"], repo, env=env).stdout
-        return [ln.split(" (")[0] for ln in r.splitlines()], max((repo / "evidence/K1").glob("*.log")).read_text(encoding="utf-8")
+        return re.findall(r"^(GT-\S+ [A-Z_]+)", r, re.M), max((repo / "evidence/K1").glob("*.log")).read_text(encoding="utf-8")
 
     write(repo, "app/b.py", "\n\nunused = 1\n")
     got, log = gate()
