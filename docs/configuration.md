@@ -78,6 +78,8 @@ commit than the current one). Only gates under the task's "Required gates" (plus
 NOT_RUN and STALE count as failures too, and a gate `run_gates.sh` has no command for (e.g. GT-MEASURE before the
 project has a measure command) records NOT_RUN and fails. Before merging, the orchestrator re-reads `summary.md` and
 requires each required gate to PASS for the exact commit being merged. Logs and `summary.md` are in `evidence/<task>/`.
+Secrets in the logs are hidden by a pattern list (`tools/status/redact.py`), which is not a guarantee: keep real
+passwords out of tests. GT-GUARD needs the base branch: set `BASE_REF` when it is not `main`.
 
 ## CI and pre-commit
 

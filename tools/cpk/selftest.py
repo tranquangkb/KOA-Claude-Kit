@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -475,6 +476,98 @@ def koa_shared_standard(tmp: pathlib.Path) -> None:
        "the KOA gate map uses the package's module names and no package hash")
 
 
+def gates_and_review(tmp: pathlib.Path, mono: pathlib.Path, rt) -> None:
+    """What a gate result and a review rest on: the base branch, the worktree's code, clean logs, the whole diff."""
+    repo = tmp / "trust"
+    shutil.copytree(mono, repo, ignore=shutil.ignore_patterns("live", "evidence"))
+    write(repo, "pkg/src/probe_pkg.py", "WHERE = 'main checkout'\n")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: base"], repo)
+    wt = tmp / "trust-wt"
+    sh(["git", "worktree", "add", "-q", str(wt), "-b", "task/T7"], repo)
+    gates = wt / "gates/run_gates.sh"
+    script = gates.read_text(encoding="utf-8")
+
+    def guard(**env):
+        # CI sets these two for its own pull request.
+        env = {"BASE_REF": "main", "GUARD_APPROVED": "", **env}
+        r = sh(["bash", "gates/run_gates.sh", "--only", "GT-GUARD", "--task", "T7"], wt, env=env)
+        return r.returncode, r.stdout
+
+    ok(guard() == (0, "GT-GUARD PASS\n"), "GT-GUARD passes a branch that leaves protected paths alone")
+    code, out = guard(BASE_REF="no-such-branch")
+    log = max((wt / "evidence/T7").glob("*.log")).read_text(encoding="utf-8")
+    ok(code != 0 and "GT-GUARD FAIL" in out and "set BASE_REF" in log,
+       "GT-GUARD fails, and says why, when the base branch does not exist")
+    sh(["git", "mv", "gates/gates.yaml", "moved.yaml"], wt)
+    sh(["git", "commit", "-qm", "chore: move"], wt)
+    ok(guard()[0] != 0, "GT-GUARD fails when a file is moved out of a protected path")
+    roles = load_roles(wt)
+    try:
+        rt.check_scope("T7", wt, "backend-python", roles)
+        scope = ""
+    except SystemExit as e:
+        scope = str(e)
+    ok("gates/gates.yaml" in rt.branch_files(wt) and scope != "", "the orchestrator sees a file moved out of a protected path too")
+    sh(["git", "reset", "-q", "--hard", "main"], wt)
+
+    # The environment of the main checkout: its .pth file points at the main checkout's package.
+    env_dir = tmp / "trust-env"
+    sh([sys.executable, "-m", "venv", "--without-pip", str(env_dir)], tmp)
+    bindir = env_dir / ("Scripts" if sys.platform.startswith("win") else "bin")
+    site = sh([str(bindir / "python"), "-c", "import sysconfig; print(sysconfig.get_path(\"purelib\"))"], tmp).stdout.strip()
+    (pathlib.Path(site) / "probe.pth").write_text(str(repo / "pkg/src") + "\n", encoding="utf-8")
+    write(wt, "pkg/src/probe_pkg.py", "WHERE = 'task worktree'\n")
+    probe = ("python -c 'import probe_pkg; print(probe_pkg.WHERE)'; P=hunter; P=${P}2xyz; "
+             "echo postgresql://app:$P@db/x; echo DB_PASSWORD=$P; seq 1 300000; echo last-line")
+    line = next(l for l in script.splitlines() if l.startswith("if selected GT-GUARD;"))
+    gates.write_text(script.replace(line, f"run GT-PROBE {shlex.quote(probe)}"), encoding="utf-8")
+    path = {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+    sh(["bash", "gates/run_gates.sh", "--only", "GT-PROBE", "--task", "T8"], wt, env=path)
+    log = max((wt / "evidence/T8").glob("*.log")).read_text(encoding="utf-8")
+    ok("task worktree" in log and "main checkout" not in log,
+       "gates in a worktree test the worktree's code, also with the environment of the main checkout")
+    ok("hunter2xyz" not in log and "[REDACTED]" in log, "a gate log hides passwords: it is committed as evidence")
+    ok(len(log) < 1_100_000 and "characters left out" in log and "last-line" in log and "-- exit 0 in" in log,
+       "a long gate log is shortened, keeps its end, and records the exit code")
+    (wt / "tools/cpk/log_filter.py").unlink()
+    sh(["bash", "gates/run_gates.sh", "--only", "GT-PROBE", "--task", "T9"], wt, env=path)
+    log = max((wt / "evidence/T9").glob("*.log")).read_text(encoding="utf-8")
+    ok("hunter2xyz" not in log and "output withheld" in log, "without the filter a gate log holds no output at all")
+    sh(["git", "reset", "-q", "--hard", "main"], wt)
+    shutil.rmtree(wt / "evidence", ignore_errors=True)
+
+    # The Stop hook's own logs, and the gates it runs.
+    write(wt, "evidence/adhoc/20270101-120000.log", "log\n")
+    gates.write_text("#!/usr/bin/env bash\necho \"$*\" >> evidence/calls\n", encoding="utf-8")
+    sh(["git", "commit", "-qam", "chore: fake gates"], wt)
+    stop = [sys.executable, ".claude/hooks/gate_on_stop.py"]
+    sh(stop, wt, "{}")
+    ok(not rt.uncommitted(wt) and not (wt / "evidence/calls").exists(),
+       "the gate logs of the Stop hook do not count as a change, for the hook or for the orchestrator")
+    write(wt, "backend/app/new.py", "y = 2\n")
+    sh(stop, wt, "{}", env={"CPK_REQUIRE": ""})
+    sh(stop, wt, "{}", env={"CPK_REQUIRE": "GT-BUILD, GT-REVIEW"})
+    calls = (wt / "evidence/calls").read_text(encoding="utf-8").splitlines()
+    ok(rt.uncommitted(wt) and calls == ["--quick", "--quick --only GT-BUILD,GT-REVIEW,GT-GUARD"],
+       "the Stop hook runs the quick gates on a change, and in a task only the ones the task requires")
+
+    # The reviewer's input.
+    write(wt, "evidence/T7/20270101-120000.log", "noise\n" * 100_000)
+    write(wt, "a dir/é.py", "z = 3\n")
+    sh(["git", "add", "-A"], wt)
+    sh(["git", "commit", "-qm", "feat: new"], wt)
+    text = rt.review_input("T7", wt)
+    ok("+y = 2" in text and "+z = 3" in text and "+noise" not in text and "evidence/T7/20270101-120000.log" in text
+       and "NOT COMPLETE" not in text, "the reviewer gets the code changes, and the evidence logs only by name")
+    write(wt, "backend/app/big.py", "b = 1\n" * 60_000)
+    sh(["git", "add", "-A"], wt)
+    sh(["git", "commit", "-qm", "feat: big"], wt)
+    text = rt.review_input("T7", wt)
+    ok("NOT COMPLETE" in text and "backend/app/big.py" in text.split("# NOT COMPLETE")[1].split("# Diff")[0],
+       "a diff that is too long says so first and names the files that were cut")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cpk-selftest-"))
     try:
@@ -677,6 +770,7 @@ def main() -> int:
             r = sh(["bash", "tools/cpk/py.sh", "-c", "print('py-ok')"], mono,
                    env={"PATH": f"{fake}:{os.environ['PATH']}", "PYTHON": ""})
             ok("py-ok" in r.stdout, "C4 a broken python3 (Store alias) falls back to python")
+        gates_and_review(tmp, mono, rt)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")

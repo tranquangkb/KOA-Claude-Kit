@@ -174,6 +174,17 @@ def glob_re(pattern: str) -> re.Pattern:
     return re.compile(out + r"\Z")
 
 
+def branch_files(wt) -> list[str]:
+    """Files the branch changed against main. A rename counts as two files, so moving a file away is seen too."""
+    return sh(["git", "-c", "core.quotepath=off", "diff", "--no-renames", "--name-only", "main...HEAD"],
+              cwd=wt, check=False).stdout.splitlines()
+
+
+def uncommitted(wt) -> bool:
+    """Changes not committed yet. evidence/ does not count: the Stop hook writes its own gate logs there (adhoc/)."""
+    return bool(sh(["git", "status", "--porcelain", "--", ".", ":(exclude)evidence"], cwd=wt).stdout.strip())
+
+
 def check_scope(task: str, wt, agent, roles: dict) -> None:
     """GT-SCOPE: every file the task branch changes must be inside the write scope of the roles that wrote it
     (catches writes the hook cannot see). agent: one role, or the roles of a workflow's writing steps."""
@@ -184,7 +195,7 @@ def check_scope(task: str, wt, agent, roles: dict) -> None:
     agent = ", ".join(names)
     allowed = [w for a in ags for w in a.get("write", [])] + list(roles.get("shared_write", [])) + [f"evidence/{task}/**", "state/**"]
     pats = [glob_re(p) for p in allowed]
-    changed = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
+    changed = branch_files(wt)
     out = [f for f in changed if not any(p.match(f) for p in pats)]
     prot = protected_list()
     out += [f for f in changed if f not in out and any(f == q.rstrip("/") or f.startswith(q.rstrip("/") + "/") for q in prot)]
@@ -245,7 +256,7 @@ def sensitive_changes(wt, roles: dict) -> list[str]:
     """Files changed by the task branch that match security_review.triggers (or the default list)."""
     cfg = roles.get("security_review", {})
     pats = [glob_re(p) for p in cfg.get("triggers", SENSITIVE_DEFAULT)]
-    changed = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
+    changed = branch_files(wt)
     return [f for f in changed if any(p.match(f) for p in pats)]
 
 
@@ -259,9 +270,10 @@ def protected_list() -> list[str]:
 
 def changed_files(wt) -> list[str]:
     """Files the task branch changed against main, plus uncommitted and untracked files."""
-    out = sh(["git", "diff", "--name-only", "main...HEAD"], cwd=wt, check=False).stdout.split()
-    for line in sh(["git", "status", "--porcelain", "--untracked-files=all"], cwd=wt, check=False).stdout.splitlines():
-        path = line[3:].split(" -> ")[-1].strip().strip('"')
+    out = branch_files(wt)
+    for line in sh(["git", "-c", "core.quotepath=off", "status", "--porcelain", "--no-renames", "--untracked-files=all"],
+                   cwd=wt, check=False).stdout.splitlines():
+        path = line[3:].strip().strip('"')
         if path:
             out.append(path)
     return sorted(set(out))
@@ -570,14 +582,27 @@ def run_gates(task, cwd, quick=False, require=""):
 
 
 def review_input(task: str, wt) -> str:
-    """Diff, commit list and gate summary passed as the reviewer's input (the reviewer has no Bash)."""
-    diff = sh(["git", "diff", "main...HEAD"], cwd=wt, check=False).stdout
+    """Changed files, commits, gate summary and the diff passed as the reviewer's input (the reviewer has no Bash).
+    evidence/ is not in the diff: its logs are long and would push the code out of it. Every file whose diff is cut is
+    named, so that a part the reviewer did not get is never taken for no change."""
     log = sh(["git", "log", "--oneline", "main..HEAD"], cwd=wt, check=False).stdout
-    if len(diff) > REVIEW_DIFF_MAX:
-        diff = diff[:REVIEW_DIFF_MAX] + f"\n[... diff cut at {REVIEW_DIFF_MAX} characters; read files with Read if needed]\n"
+    files = changed_files(wt)
+    code = [f for f in files if not f.startswith("evidence/")]
+    parts, cut, room = [], [], REVIEW_DIFF_MAX
+    for f in code:
+        d = sh(["git", "diff", "--no-renames", "main...HEAD", "--", f":(literal){f}"], cwd=wt).stdout
+        if len(d) > room:
+            cut.append(f)
+            d = d[:room]
+        room -= len(d)
+        parts.append(d)
     summ = wt / "evidence" / task / "summary.md"
     tail = summ.read_text(encoding="utf-8")[-4000:] if summ.exists() else "(none yet)"
-    return f"# Commits\n{log}\n# Gate summary\n{tail}\n# Diff main...task/{task}\n{diff}"
+    out = f"# Commits\n{log}\n# Changed files\n" + "\n".join(files) + f"\n\n# Gate summary\n{tail}\n"
+    if cut:
+        out += (f"\n# NOT COMPLETE: the diff is longer than {REVIEW_DIFF_MAX} characters\nRead these files in full before "
+                "a verdict; if you cannot, answer FAIL and say why:\n" + "\n".join(cut) + "\n")
+    return out + f"\n# Diff main...task/{task} (without evidence/)\n" + "".join(parts)
 
 
 def parse_review(res: Result):
@@ -767,6 +792,7 @@ def main(task):
         update_state(task, workflow=flow["version"])
         live_event(task, "workflow", version=flow["version"], gates=", ".join(flow["gates"]),
                    approvals=", ".join(flow["approvals"]))
+    os.environ["CPK_REQUIRE"] = b.gates  # the Stop hook runs only the gates this task requires
     common = dict(task_id=b.task_id, title=b.title, brief_path=b.path.relative_to(ROOT).as_posix(),
                   goal=b.goal, allowed=b.allowed, forbidden=b.forbidden or "(not stated)", gates=b.gates,
                   acceptance=b.acceptance, deliverables=b.deliverables, max_rounds=MAX_ROUNDS)
@@ -827,7 +853,7 @@ def main(task):
     # Commit the gate evidence on the branch so the reviewer reads it and it reaches main with the code.
     sh(["git", "add", f"evidence/{task}"], cwd=wt, check=False)
     sh(["git", "commit", "-m", f"{task}: gate evidence", "--allow-empty"], cwd=wt, check=False)
-    if sh(["git", "status", "--porcelain"], cwd=wt).stdout.strip():
+    if uncommitted(wt):
         stop(task, "The worktree has uncommitted changes after the gates", "Check the worktree, commit or discard the changes")
 
     # Reviews: each read-only step the workflow draws (the reviewer when there is no workflow), in a new read-only

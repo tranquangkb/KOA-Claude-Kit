@@ -87,6 +87,20 @@ version a project records when it installs or upgrades the Kit.
 - `docs/koa.md`: the Markdown pack, the project workflow, the output standard and what is shared with KOA-M365-Agent.
 - GT-GUARD lets a pull request change protected paths only when it carries the label `protected-change-approved`,
   which only people with write access can add; CI runs again when the label changes.
+- The Stop hook, in a task of the orchestrator, runs only the gates the task requires (plus GT-GUARD). The orchestrator
+  still runs them all afterwards.
+
+### Fixed
+- GT-GUARD no longer passes when it cannot compare with the base branch (`BASE_REF` missing, or no common commit): it
+  fails and says so. A protected file that is moved away counts as changed, in GT-GUARD and in the orchestrator.
+- The reviewer gets the code changes: `evidence/` is left out of its diff (long gate logs pushed the code past the
+  200,000 character limit), all changed files are listed, and files whose diff was cut are named.
+- Gates that run in a task's worktree test the worktree's code: an environment that points at the main checkout's
+  packages no longer wins (`tools/cpk/worktree_paths.py`), and the worktree's own `.venv` is used when it has one.
+- Gate logs, which are committed as evidence, hide passwords, tokens and keys and are cut to about 1 MB per command
+  (`tools/cpk/log_filter.py`).
+- The Stop hook's logs in `evidence/adhoc/` no longer stop a task as "uncommitted changes", nor start the gates again.
+  New projects ignore that folder in git.
 
 ## [0.7.0] - 2026-12-30
 

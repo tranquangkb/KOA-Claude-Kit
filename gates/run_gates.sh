@@ -16,10 +16,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 OUT="evidence/$TASK"; mkdir -p "$OUT"; export OUT STACKS
+# Use the checkout's own environment when it has one, and never test the packages of another checkout (worktree_paths.py).
+if [ -d .venv/bin ]; then PATH="$PWD/.venv/bin:$PATH"; elif [ -d .venv/Scripts ]; then PATH="$PWD/.venv/Scripts:$PATH"; fi
+export PATH
 # Find a Python that runs (on Windows "python3" is often a Microsoft Store shortcut that does not run).
 if [ -z "${PYTHON:-}" ]; then for p in python3 python; do
   if "$p" -c "import sys; sys.exit(sys.version_info < (3, 9))" >/dev/null 2>&1; then PYTHON="$p"; break; fi; done; fi
 export PYTHON="${PYTHON:-python3}" COV_MIN="${COV_MIN:-80}" BASE_REF="${BASE_REF:-main}"
+if [ -f .git ]; then  # a linked worktree
+  for p in python "$PYTHON"; do if "$p" -c "" >/dev/null 2>&1; then
+    OWN=$("$p" tools/cpk/worktree_paths.py) || { echo "cannot tell which checkout the Python packages come from" >&2; exit 1; }
+    if [ -n "$OWN" ]; then PYTHONPATH="$OWN${PYTHONPATH:+$("$p" -c 'import os; print(os.pathsep)')$PYTHONPATH}"; export PYTHONPATH; fi
+    break; fi; done
+fi
 STAMP=$(date +%Y%m%d-%H%M%S); FAIL=0; LOG="$OUT/$STAMP.log"
 need() { for t in "$@"; do command -v "$t" >/dev/null 2>&1 || { echo "NOT_RUN: $t is not installed"; exit 99; }; done; }
 need_py() { for m in "$@"; do "$PYTHON" -c "import $m" 2>/dev/null || { echo "NOT_RUN: Python package $m is not installed"; exit 99; }; done; }
@@ -34,12 +43,15 @@ run() {
   name="$1"; shift; bad=0; missing=""; failed=""
   for c in "$@"; do
     echo "== $name: $c" >>"$LOG"
-    t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?; printf '%s\n' "$res" >>"$LOG"
+    t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?
+    # The log is committed as evidence: secrets hidden, long output shortened. Without the filter nothing is written.
+    out=$(printf '%s\n' "$res" | "$PYTHON" tools/cpk/log_filter.py) || out="(output withheld: tools/cpk/log_filter.py did not run)"
+    printf '%s\n' "$out" >>"$LOG"
     echo "-- exit $rc in $(( $(date +%s) - t0 ))s" >>"$LOG"  # read by the progress page (tools/status/serve.py)
     if [ $rc -eq 99 ]; then missing="$missing; $(printf '%s' "$res" | grep -o 'NOT_RUN: .*' | tail -1 | cut -c10-)"
     elif [ $rc -ne 0 ]; then bad=1; failed="$failed
 == $c
-$(printf '%s\n' "$res" | tail -n 40)"; fi
+$(printf '%s\n' "$out" | tail -n 40)"; fi
   done
   # In CI, show why a gate failed in the job log too (the full log is in the evidence artifact).
   if [ $bad -eq 1 ] && [ -n "${CI:-}" ]; then echo "::group::$name output"; printf '%s\n' "$failed"; echo "::endgroup::"; fi
@@ -58,7 +70,7 @@ if selected GT-KB; then run GT-KB 'for_stack common && "${PYTHON:-python3}" tool
 if selected GT-MEASURE; then if [ "$QUICK" -eq 0 ] || wanted GT-MEASURE; then run GT-MEASURE 'for_stack common && python -m invoice_reader.eval --set data/golden --out evidence/${TASK:-adhoc}/measure.json'; else skip GT-MEASURE '--quick'; fi; fi
 if selected GT-CONTEXT; then run GT-CONTEXT 'for_stack common && "${PYTHON:-python3}" tools/cpk/context_budget.py'; fi
 if selected GT-SEC; then if [ "$QUICK" -eq 0 ] || wanted GT-SEC; then run GT-SEC 'for_stack common && need gitleaks && gitleaks git --redact --no-banner .' 'for_stack common && need semgrep && semgrep scan --config p/default --error --metrics=off --quiet --exclude=.claude --exclude=tools/cpk --exclude=tools/orchestrator --exclude=tools/status --exclude=tools/delivery --exclude=tools/kb --exclude=tools/koa --exclude=examples' 'for_stack common && need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet .' 'for_stack common && need trivy && trivy fs --format cyclonedx --output "$OUT/sbom.cdx.json" --quiet .' 'for_stack python && need bandit && bandit -r . -q -ll -x ./tests,./.venv,./venv,./.claude,./tools/cpk,./tools/orchestrator,./tools/status,./tools/delivery,./tools/kb,./tools/koa,./examples' 'for_stack python && need pip-audit && if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ] || [ -f setup.py ]; then pip-audit .; else echo "no requirements.txt, pyproject.toml or setup.py here: nothing to audit"; fi'; else skip GT-SEC '--quick'; fi; fi
-if selected GT-GUARD; then run GT-GUARD "for_stack common && if [ \"${GUARD_APPROVED:-}\" = true ]; then echo 'protected paths may change: a person approved this PR with the protected-change-approved label'; else ! git diff --name-only \"$BASE_REF\"... 2>/dev/null | grep -qE '^(data/golden|tests/fixtures|gates|\.claude/rules|\.claude/settings\.json|\.claude/protected-paths\.txt|\.github/workflows|\.cpk|\.claude/hooks|\.claude|tools|templates/prompts|CLAUDE\.md|\.mcp\.json|\.pre-commit-config\.yaml|\.gitattributes|\.claude/roles\.yaml|kb/knowledge\.json|kb/sources|kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW\.bpmn)(/|$)'; fi"; fi
+if selected GT-GUARD; then run GT-GUARD "for_stack common && if [ \"${GUARD_APPROVED:-}\" = true ]; then echo 'protected paths may change: a person approved this PR with the protected-change-approved label'; else base=\$(git merge-base \"\$BASE_REF\" HEAD) || { echo \"cannot compare with BASE_REF '\$BASE_REF' (no such branch, or no common commit): set BASE_REF to the base branch\"; exit 1; }; files=\$(git -c core.quotepath=off diff --no-renames --name-only \"\$base\" HEAD) || exit 1; ! printf '%s\\n' \"\$files\" | grep -qE '^(data/golden|tests/fixtures|gates|\.claude/rules|\.claude/settings\.json|\.claude/protected-paths\.txt|\.github/workflows|\.cpk|\.claude/hooks|\.claude|tools|templates/prompts|CLAUDE\.md|\.mcp\.json|\.pre-commit-config\.yaml|\.gitattributes|\.claude/roles\.yaml|kb/knowledge\.json|kb/sources|kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW\.bpmn)(/|$)'; fi"; fi
 # A gate the task requires that this file has no command for: NOT_RUN and fail (GT-IN, GT-SCOPE, GT-REVIEW, GT-HUMAN are the orchestrator's).
 KNOWN=",GT-BUILD,GT-CLEAN,GT-COMMIT,GT-KB,GT-MEASURE,GT-CONTEXT,GT-SEC,GT-GUARD,GT-IN,GT-SCOPE,GT-REVIEW,GT-HUMAN,"
 for g in $(printf '%s' "$REQUIRE" | tr ',' ' '); do
