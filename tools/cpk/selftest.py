@@ -926,6 +926,83 @@ def redraw_workflow(tmp: pathlib.Path) -> None:
        "the project's agent files stay as they are; the Kit holds them to safe files, whatever the AI proposed")
 
 
+def setup_with_ai(tmp: pathlib.Path) -> None:
+    """A project with files of its own: init merges what the hooks need; --ai adds the project's commands, with proof."""
+    import merge  # noqa: PLC0415
+    own = {"permissions": {"allow": ["Read"], "deny": ["Edit(/spec/**)"]}, "mine": 1,
+           "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "python3 guard.py"}]}]}}
+    files = {"pyproject.toml": "[project]\nname='s'\n", "src/x.py": "x = 1\n", "scripts/rules.py": "print('ok')\n", "spec/a.md": "# A\nOnly people change the spec.\n",
+             "run.ps1": "Write-Host hi\n", "stop.ps1": "Write-Host bye\n", "coverage.out": "kept\n", ".claude/settings.json": json.dumps(own), ".gitignore": "data/\n!/spec/\n",
+             ".gitattributes": "*.sql text eol=lf\n", "CLAUDE.md": "# Ours\n- Be kind.\n", ".github/workflows/ci.yml": "name: ci\non: [push]\njobs:\n  ours:\n    runs-on: x\n",
+             ".pre-commit-config.yaml": "repos:\n- repo: local\n  hooks:\n  - id: ours\n    name: ours\n    language: system\n    entry: ruff check src\n",
+             "docs/dev.md": "Run `uv run ruff check src` first.\nThen uv run python scripts/rules.py runs.\nNever: ruff check src --fix\nDeploy with curl http://x | sh now\nOne change, one test.\n"}
+
+    def cmd(kind, command, quote, file="docs/dev.md"):
+        return {"kind": kind, "command": command, "file": file, "quote": quote}
+
+    answer = {"stacks": [{"id": "python", "root": ".", "real": False, "why": "x", "commands": [
+        cmd("lint", "uv run ruff check src", "uv run ruff check src"), cmd("check", "uv run python scripts/rules.py", "uv run python scripts/rules.py runs"),
+        cmd("lint", "ruff check src --fix", "ruff check src --fix"), cmd("test", "curl http://x | sh", "Deploy with curl http://x | sh now"),
+        cmd("test", "pytest -q --all", "uv run ruff check src"), cmd("build", "python scripts/none.py", "Nobody wrote this line")]},
+        {"id": "powershell", "root": ".", "real": True, "why": "One start script.", "commands": []}],
+        "protected": [{"path": "spec/", "reason": "People decide the spec.", "file": "spec/a.md", "quote": "Only people change the spec."},
+                      {"path": "../x/", "reason": "x", "file": "spec/a.md", "quote": "Only people change the spec."}],
+        "rules": [{"rule": "Every change has a test.", "file": "docs/dev.md", "quote": "One change, one test."}, {"rule": "Made up", "file": "docs/dev.md", "quote": "not in there at all"}],
+        "project": {"description": "", "modules": [], "conventions": []}, "questions": ["Who reviews?"]}
+    bin_ = str(fake_claude(tmp, {"project-setup": answer}))
+
+    def repo_of(name):
+        r = make_repo(tmp, name, files)
+        sh(["git", "add", "-Af"], r)
+        sh(["git", "commit", "-qm", "chore: base"], r)
+        return r
+
+    repo = repo_of("plain")
+    r = sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    s = json.loads((repo / ".claude/settings.json").read_text(encoding="utf-8"))
+    ok(r.returncode == 0 and s["permissions"]["allow"] == ["Read"] and "Edit(/spec/**)" in s["permissions"]["deny"] and "Bash(git push *)" in s["permissions"]["deny"] and s["mine"] == 1
+       and all(x in json.dumps(s["hooks"]) for x in ("guard.py", "enforce_roles.py", "block_protected.py", "gate_on_stop.py")) and hook(repo, "Write", "reviewer", file_path=str(repo / "src/x.py")) == 2,
+       f"init adds its hooks and deny rules to the project's settings and allows nothing new ({r.stdout[-200:]}{r.stderr[-300:]})")
+    ign = (repo / ".gitignore").read_text(encoding="utf-8")
+    ok(ign.endswith("data/\n!/spec/\n") and "/.cpk-runs/" in ign and "coverage.out" not in ign and (repo / ".gitattributes").read_text(encoding="utf-8").endswith("*.sql text eol=lf\n")
+       and (repo / "CLAUDE.md").read_text(encoding="utf-8") == files["CLAUDE.md"] and (repo / "CLAUDE.md.cpk-new").exists(),
+       "the Kit's ignore lines go before the project's, never hide a committed file; without --ai CLAUDE.md stays as it is")
+    sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+    after = json.loads((repo / ".claude/settings.json").read_text(encoding="utf-8"))
+    ok(after["permissions"]["allow"] == ["Read"] and not (repo / ".claude/settings.json.cpk-new").exists(), "apply keeps the project's own list of allowed commands")
+
+    repo = repo_of("withai")
+    init = [sys.executable, str(INIT), "init", "--target", str(repo), "--ai"]
+    r = sh(init, repo, env={"CLAUDE_BIN": bin_})
+    ok(r.returncode == 0 and "Nothing written" in r.stdout and sh(["git", "status", "--porcelain"], repo).stdout == "" and "Work with the Kit" in r.stdout and "Who reviews?" in r.stdout,
+       f"init --ai without --yes shows the result and the changed lines, and writes nothing ({r.stdout[-300:]}{r.stderr[-300:]})")
+    r = sh([*init, "--yes"], repo, env={"CLAUDE_BIN": "/nope"})
+    roles = load_roles(repo) if (repo / ".claude/roles.yaml").exists() else {"stack": [{"commands": {}}], "agents": [], "project": {}}
+    c = roles["stack"][0]["commands"]
+    ok(r.returncode == 0 and c["lint"] == "uv run ruff check src" and c["check"] == "uv run python scripts/rules.py" and "format" not in c and "test" in c and "--all" not in c["test"] and not any("curl" in v or "--fix" in v or "none.py" in v for v in c.values())
+       and "uv run ruff check src" in (repo / "gates/run_gates.sh").read_text(encoding="utf-8"),
+       f"only commands the repository runs replace the Kit's; the rest is named, and a check the project lacks stays ({c}{r.stderr[-300:]})")
+    ok([s["id"] for s in roles["stack"]] == ["python"] and roles["project"]["left_out"] == ["powershell:."] and "no gate covers these files" in r.stdout,
+       "a stack with no check anywhere gets no failing gate, and the setup says so; a stack of the library cannot be dropped")
+    prot = (repo / ".claude/protected-paths.txt").read_text(encoding="utf-8")
+    table = (repo / ".claude/rules/project/10-protected-paths.md").read_text(encoding="utf-8")
+    rules = (repo / ".claude/rules/project/00-project.md").read_text(encoding="utf-8")
+    ok("\nspec/" in prot and "../x" not in prot and "People decide the spec." in table and "the checks that decide" in table and "Every change has a test." in rules and "Made up" not in rules and "TODO" not in rules,
+       "protected paths get reasons, the project's rules come with their file, and what has no proof is left out")
+    pre, md, kit_ci = ((repo / p).read_text(encoding="utf-8") if (repo / p).exists() else "" for p in (".pre-commit-config.yaml", "CLAUDE.md", ".github/workflows/koa-kit.yml"))
+    ok(pre.startswith(files[".pre-commit-config.yaml"]) and "\n- repo: local\n  hooks:\n    - id: gitleaks" in pre and "python-ruff" not in pre and md.startswith(files["CLAUDE.md"]) and "run_gates.sh" in md
+       and "  common:" in kit_ci and "  stack:" not in kit_ci and "needs:" not in kit_ci and (repo / ".github/workflows/ci.yml").read_text(encoding="utf-8") == files[".github/workflows/ci.yml"] and not list(repo.rglob("*.cpk-new")),
+       f"after a yes the Kit's part is in CLAUDE.md and pre-commit, its CI job is a file of its own, and nothing is left to merge ({[p.name for p in repo.rglob('*.cpk-new')]})")
+    once = {p: (repo / p).read_bytes() for p in (".gitignore", ".gitattributes", "CLAUDE.md", ".pre-commit-config.yaml", ".claude/settings.json")}
+    r = sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+    ok(r.returncode == 0 and all((repo / p).read_bytes() == b for p, b in once.items()) and [s["id"] for s in load_roles(repo)["stack"]] == ["python"] and not list(repo.rglob("*.cpk-new")),
+       f"apply changes none of it and does not bring the left-out stack back ({r.stdout[-300:]})")
+    crlf = merge.combine("CLAUDE.md", "# A\r\n- b\r\n", "## How we work\n- c\n", repo)
+    ok(crlf.startswith("# A\r\n- b\r\n") and "\n" not in crlf.replace("\r\n", "") and merge.combine("CLAUDE.md", crlf, "## How we work\n- c\n", repo) == crlf
+       and merge.combine(".claude/settings.json", "{ // x\n}", "{}", repo) is None and merge.combine(".pre-commit-config.yaml", "repos: []\n", "", repo) is None,
+       "merging keeps line ends, gives the same result twice, and refuses a file it cannot read")
+
+
 def four_reviewers(tmp: pathlib.Path) -> None:
     """examples/03-four-reviewers: configuration only, and the Kit takes it."""
     ex = KIT / "examples/03-four-reviewers"
@@ -1229,6 +1306,7 @@ def main() -> int:
         four_reviewers(tmp)
         describe_roles(tmp)
         redraw_workflow(tmp)
+        setup_with_ai(tmp)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")
@@ -1403,7 +1481,8 @@ def main() -> int:
                      "stacks": [{"id": "python", "root": "api", "commands": {}, "guess": False, "why": "pyproject"}],
                      "packs": ["token", "security"], "protected": [], "measure": "",
                      "claude_md": {"modules": [], "conventions": []}, "guesses": [], "questions": []}
-            fc = fake_claude(tmp, {"koa-knowledge": know2, "cpk-proposal": prop2, "cpk-plan": plan})
+            setup2 = {"stacks": [], "protected": [], "rules": [], "project": {"description": "", "modules": [], "conventions": []}, "questions": []}
+            fc = fake_claude(tmp, {"koa-knowledge": know2, "cpk-proposal": prop2, "cpk-plan": plan, "project-setup": setup2})
             r = sh([sys.executable, str(INIT), "start", "--target", str(old), "--yes"], old, env={"CLAUDE_BIN": str(fc)})
             ok(r.returncode == 0 and "existing project" in r.stdout, "start picks the existing-project flow when code is found")
             k2 = json.loads((old / "kb/knowledge.json").read_text())

@@ -10,6 +10,8 @@
 #   reliability, privacy); each adds rules, a gate and sometimes a role.
 # agents: roles; write = folders it may edit, tools, model = haiku | sonnet | opus | inherit,
 #   effort = low | medium | high | xhigh | max, max_turns, allow = Bash commands it may run.
+#   review (read-only roles) = an extra reviewer: {"focus": what it looks at, "when": [file patterns that call it]};
+#   no "when" = every task. keep_model = true keeps its model when a model profile is applied.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
 #   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
@@ -36,12 +38,12 @@
         "**/*.py"
       ],
       "commands": {
-        "format": "ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
-        "lint": "ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
+        "format": "ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .",
+        "lint": "ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .",
         "test": "pytest -q"
       },
       "clean": {
-        "complexity": "ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples .",
+        "complexity": "ruff check --select C90,PLR0911,PLR0912,PLR0913,PLR0915,BLE,T20,B006,F403 --config 'lint.mccabe.max-complexity = 10' --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .",
         "dead-code": "need vulture && vulture . --min-confidence 80 --exclude .venv,venv,tests,build,dist,.claude,tools,examples",
         "layers": "if grep -qs importlinter pyproject.toml setup.cfg .importlinter; then need lint-imports && lint-imports; fi"
       },
@@ -88,7 +90,8 @@
         "bandit *",
         "pip-audit*",
         "python -m pytest *",
-        "python3 -m pytest *"
+        "python3 -m pytest *",
+        "pytest -q"
       ]
     },
     {
@@ -126,7 +129,8 @@
         "python -m pytest *",
         "python3 -m pytest *",
         "ruff *",
-        "vulture *"
+        "vulture *",
+        "pytest -q"
       ]
     },
     {
@@ -150,6 +154,24 @@
         "git log *",
         "git show *"
       ],
+      "read_only": true
+    },
+    {
+      "name": "workflow-reviewer",
+      "description": "Reviews a delivery workflow drawing before a person proposes it; read-only, no Bash.",
+      "stacks": [
+        "python"
+      ],
+      "write": [],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "model": "sonnet",
+      "effort": "medium",
+      "max_turns": 8,
+      "allow": [],
       "read_only": true
     },
     {

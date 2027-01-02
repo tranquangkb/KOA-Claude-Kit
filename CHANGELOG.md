@@ -16,6 +16,14 @@ version a project records when it installs or upgrades the Kit.
 - `cpk_init.py redraw` and `init --workflow from-project`: draw the workflow a project already has from its agents, scripts
   and docs. Each step needs a quote that the Kit finds in the file. The project's agent files stay and run as roles
   (`own_file`); what the Kit cannot run is listed. A person imports the drawing.
+- `cpk_init.py init --ai` (asked at a terminal; `start` does the same on existing code): one read-only AI call finds the
+  project's real check commands, reasons for protected paths, rules in other documents and the workflow its agents
+  follow. Each needs a quote the Kit finds; commands are checked. The result and the changed lines are shown first. After
+  a yes, the Kit's part also goes into `CLAUDE.md` and `.pre-commit-config.yaml` as a marked block, and its CI job into
+  `koa-kit.yml`.
+- `init` merges `.claude/settings.json`, `.gitignore` and `.gitattributes` of an existing project: hooks and deny rules
+  are added, the list of allowed commands stays, the original is in `.cpk/backup/`. Before, the hooks were off until
+  someone merged `settings.json.cpk-new` by hand.
 - The delivery workflow is a choice: setup asks for it, `delivery_flow.py on` and `off` switch it for the project (the
   drawing is kept), and `workflow: on` or `off` in a brief decides for one task. Only a person switches it.
 - `tools/delivery/describe.py`: describes a role that a drawing uses and `roles.yaml` lacks. Who cannot describe it

@@ -136,7 +136,7 @@ ignored by git. CI data comes from `gh api` (read-only) when `gh` is signed in. 
 | Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Tools | setup, knowledge (KOA), model per role and agent audit, orchestrator, status page, CI generator | `tools/` |
 | KOA standard shared with KOA-M365-Agent | knowledge standard and checker, BPMN workflows, output standard and templates | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
-| Self-test | 215 cases | `python3 tools/cpk/selftest.py` |
+| Self-test | 225 cases | `python3 tools/cpk/selftest.py` |
 
 A missing language becomes a skeleton you complete with `/cpk-stack`.
 

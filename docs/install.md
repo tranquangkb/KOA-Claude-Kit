@@ -72,7 +72,7 @@ Steps, by flow:
 | 2. Stack | Claude proposes stacks from the library from the knowledge, with reasons; stacks not in the library are dropped | stacks detected from marker files; Claude checks them and reads the real commands |
 | 3. You confirm | answer the questions, or replace the stack: `--stack "python:backend,typescript-react:frontend"` | same |
 | 4. Starter code | offline starter per stack (`tools/cpk/library/stacks/<id>/scaffold/`); existing files are kept; `--generator` uses the official generator instead (e.g. `npm create vite`) | none |
-| 5. The Kit | rules, roles, agents, gates, hooks, CI, kb | same; project files that already exist get a `.cpk-new` proposal |
+| 5. The Kit | rules, roles, agents, gates, hooks, CI, kb | same, plus one AI call for the real commands, rules and workflow ([as `init --ai`](#let-an-ai-fit-it-to-the-project-init---ai)); existing files are merged |
 | 6. Plan | Claude drafts `PLAN.md` (milestones, requirement coverage, risks) and draft briefs `T###` | only with `--plan` |
 | 7. Check | `check` and the next steps | same |
 
@@ -112,17 +112,43 @@ python3 tools/cpk/cpk_init.py init --target ../my-project --name my-project --ty
 | `--approver`, `--lang` | who approves and receives reports (default git user.name); language for people (default en) |
 | `--models` | model per role: save, balanced (default) or quality ([details](operations.md#model-per-role)) |
 | `--sandbox` | the sandbox for sessions with a person too (macOS, Linux, WSL2) |
+| `--ai` | [let an AI fit the Kit to the project](#let-an-ai-fit-it-to-the-project-init---ai); `--budget` caps the call (default 3 USD), `--fresh` asks again |
 | `--yes`, `--dry-run`, `--diff` | no questions; list only; show diffs and the new CLAUDE.md, roles.yaml |
 | `--workflow` | the delivery workflow: a template, `from-project` ([draw the one you have](delivery-workflow.md#draw-the-workflow-a-project-already-has)) or `none` |
 | `--from-proposal` | use a proposal from `cpk_init.py propose` (the older AI route: scan, propose, then init) |
 
-The Kit **never overwrites** project files: one that exists and differs gets `<name>.cpk-new` next to it to merge by
-hand. After init: look for `TODO` in `CLAUDE.md` and `.claude/rules/project/`, merge `.cpk-new` files, run `check`.
+The Kit **never overwrites** project files. It adds its part to `.claude/settings.json` (hooks and deny rules; what you
+allow stays your list), `.gitignore` and `.gitattributes`, and keeps the originals in `.cpk/backup/`. Any other file that
+exists and differs gets `<name>.cpk-new` next to it to merge by hand. After init: look for `TODO` in `CLAUDE.md` and `.claude/rules/project/`, merge `.cpk-new` files, run `check`.
+
+### Let an AI fit it to the project: `init --ai`
+
+```bash
+python3 tools/cpk/cpk_init.py init --target ../my-project --ai         # shows what it found and every changed line
+python3 tools/cpk/cpk_init.py init --target ../my-project --ai --yes   # writes it, with the same answer
+```
+
+At a terminal `init` asks whether to use it, and asks for a yes before it writes. One read-only call (1.48 USD on a real
+project of about 700 files) fills in what templates cannot know:
+
+| It finds | Rule the Kit applies |
+|---|---|
+| your check commands | used only when the repository runs them itself, they are known tools and they change no files |
+| stacks without any check | no gate, and the output says so; a stack of the library is never dropped |
+| reasons for protected paths, and more such paths | the path must exist; paths are only added |
+| rules in documents other than `CLAUDE.md` | copied to `.claude/rules/project/00-project.md` with the file they come from |
+| the order your agents work in | [drawn](delivery-workflow.md#draw-the-workflow-a-project-already-has), not imported |
+
+Every entry needs a quote that the Kit finds in the file; the rest is listed under "not used". Checks of the Kit that you
+do not run stay, except the format check when you have a linter: old files would fail every task. The AI cannot remove
+a deny rule or allow a command in `settings.json`. Writing roles may run your check commands. In `CLAUDE.md` and
+`.pre-commit-config.yaml` the Kit's part is a marked block that `apply` replaces.
 
 **A project with its own CI and linter:**
 
-- Your `.github/workflows/ci.yml` stays. The delivery workflow drawn at setup shows your jobs; the Kit's gates do not
-  run in your CI until you add a job for them (the proposal is in `ci.yml.cpk-new`).
+- Your `.github/workflows/ci.yml` stays. The delivery workflow drawn at setup shows your jobs. With `--ai`, the Kit's
+  shared gates (secrets, protected paths, commit messages) come as one job in `koa-kit.yml`; it uses Actions minutes.
+  Without it, the proposal is in `ci.yml.cpk-new` and the Kit's gates do not run in your CI.
 - The Kit's Python scripts start with `# ruff: noqa`, `# fmt: off` and `# mypy: ignore-errors`, so your linters skip
   them, and only them. Other linters (Flake8, Pylint, ESLint) need their own exclusion.
 - The Kit brings no nested settings files: starter code stays in the Kit, and `start` reads it there.

@@ -20,7 +20,7 @@
           "when_files": {"type": "array", "items": {"type": "string"}, "description": "file patterns, only when changed files decide"},
           "input": {"type": "string", "description": "what it needs besides the task, the diff and the check results, else empty"},
           "needs_output_of": {"type": "array", "items": {"type": "string"}, "description": "agents whose written output (a plan, reviews) this agent cannot work without; the change itself does not count; else []"},
-          "write": {"type": "array", "items": {"type": "string"}, "description": "agent that changes files: the patterns it may change, as the repository says, else []"}
+          "write": {"type": "array", "items": {"type": "string"}, "description": "agent that changes files: the patterns it may change, as the repository says. When it gives no list, the source folders its work lies in, e.g. packages/**, never tools, CI, specs or settings"}
         }
       }
     },

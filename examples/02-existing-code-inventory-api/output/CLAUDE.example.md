@@ -1,13 +1,13 @@
 # inventory-api
 
-<!-- Project layer: yours to edit, the Kit never overwrites it. Created by cpk_init on 2026-12-30.
+<!-- Project layer: yours to edit, the Kit never overwrites it. Created by cpk_init on 2027-01-02.
      Keep it under 200 lines: detailed rules go in .claude/rules/project/, repeatable procedures in .claude/skills/.
      The Kit's own rules are in .claude/rules/kit/ and are replaced when the Kit is upgraded. -->
 
 Stock levels and reorder rules for a small warehouse.
 
 ## Common commands
-- Build and test: `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && pytest -q` (gate GT-BUILD); code health: GT-CLEAN
+- Build and test: `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && pytest -q` (gate GT-BUILD); code health: GT-CLEAN
 - Measure: none set (roles.yaml project.measure)
 - All gates: `bash gates/run_gates.sh`
 - Status page: `python tools/status/build_status.py`, then open `status/index.html`
@@ -15,7 +15,7 @@ Stock levels and reorder rules for a small warehouse.
 ## Tech stack and roles
 | Stack | Folder | Agent role | Check commands |
 |---|---|---|---|
-| Python | `.` | backend-python | `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && pytest -q` |
+| Python | `.` | backend-python | `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && pytest -q` |
 
 Quality packs: Token saving, Security.
 
@@ -28,7 +28,7 @@ The source of truth is `.claude/roles.yaml`; edit it, then run `python tools/cpk
 - The plan is in `PLAN.md`; tasks are in `tasks/`.
 
 ## Structure and conventions
-<!-- Proposed by Claude from the documents and code on 2026-12-30; reviewed by the approver at install. -->
+<!-- Proposed by Claude from the documents and code on 2027-01-02; reviewed by the approver at install. -->
 - `src/inventory`: stock model and rules
 - Errors are exceptions named after the business rule (OutOfStock).
 

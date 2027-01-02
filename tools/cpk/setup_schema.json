@@ -1,0 +1,181 @@
+{
+ "title": "project-setup",
+ "type": "object",
+ "required": [
+  "stacks",
+  "protected",
+  "rules",
+  "project",
+  "questions"
+ ],
+ "properties": {
+  "stacks": {
+   "type": "array",
+   "maxItems": 12,
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "root",
+     "real",
+     "why",
+     "commands"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "root": {
+      "type": "string"
+     },
+     "real": {
+      "type": "boolean"
+     },
+     "why": {
+      "type": "string"
+     },
+     "commands": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+       "type": "object",
+       "required": [
+        "kind",
+        "command",
+        "file",
+        "quote"
+       ],
+       "properties": {
+        "kind": {
+         "enum": [
+          "format",
+          "lint",
+          "typecheck",
+          "test",
+          "build",
+          "check"
+         ]
+        },
+        "command": {
+         "type": "string",
+         "description": "exactly as in the file, without cd"
+        },
+        "file": {
+         "type": "string",
+         "description": "from the repository root"
+        },
+        "quote": {
+         "type": "string",
+         "description": "12 to 200 characters copied exactly from one line of that file"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "protected": {
+   "type": "array",
+   "maxItems": 40,
+   "items": {
+    "type": "object",
+    "required": [
+     "path",
+     "reason",
+     "file",
+     "quote"
+    ],
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "a folder ends with /"
+     },
+     "reason": {
+      "type": "string",
+      "description": "at most 120 characters"
+     },
+     "file": {
+      "type": "string",
+      "description": "from the repository root"
+     },
+     "quote": {
+      "type": "string",
+      "description": "12 to 200 characters copied exactly from one line of that file"
+     }
+    }
+   }
+  },
+  "rules": {
+   "type": "array",
+   "maxItems": 8,
+   "items": {
+    "type": "object",
+    "required": [
+     "rule",
+     "file",
+     "quote"
+    ],
+    "properties": {
+     "rule": {
+      "type": "string",
+      "description": "one sentence"
+     },
+     "file": {
+      "type": "string",
+      "description": "from the repository root"
+     },
+     "quote": {
+      "type": "string",
+      "description": "12 to 200 characters copied exactly from one line of that file"
+     }
+    }
+   }
+  },
+  "project": {
+   "type": "object",
+   "required": [
+    "description",
+    "modules",
+    "conventions"
+   ],
+   "properties": {
+    "description": {
+     "type": "string"
+    },
+    "modules": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "object",
+      "required": [
+       "path",
+       "purpose"
+      ],
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "purpose": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "conventions": {
+     "type": "array",
+     "maxItems": 12,
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "questions": {
+   "type": "array",
+   "maxItems": 8,
+   "items": {
+    "type": "string"
+   }
+  }
+ }
+}

@@ -2,7 +2,7 @@
 """A stand-in for `claude` that replays the answers in an example's claude-answers/ folder.
 
 The Kit's scripts call `claude -p ... --json-schema <schema>`; this script picks the answer file named after the
-schema's title (koa-knowledge.json, cpk-proposal.json, cpk-plan.json) from $FAKE_DIR and prints it the way
+schema's title (koa-knowledge.json, cpk-proposal.json, project-setup.json, cpk-plan.json) from $FAKE_DIR and prints it the way
 `claude -p --output-format json` does. Nothing is sent anywhere. Used by examples/replay.sh.
 """
 import json

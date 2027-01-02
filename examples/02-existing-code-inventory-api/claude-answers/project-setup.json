@@ -1,0 +1,3 @@
+{"stacks": [{"id": "python", "root": ".", "real": true, "why": "src/inventory/ is the product.",
+  "commands": [{"kind": "test", "command": "pytest -q", "file": "README.md", "quote": "Run the tests with `pytest -q`."}]}],
+ "protected": [], "rules": [], "project": {"description": "", "modules": [], "conventions": []}, "questions": []}

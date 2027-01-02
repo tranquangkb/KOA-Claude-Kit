@@ -73,7 +73,7 @@ Các bước theo luồng:
 | 2. Stack | Claude đề xuất stack trong thư viện dựa trên tri thức, kèm lý do; stack không có trong thư viện bị bỏ | stack nhận từ file đánh dấu; Claude kiểm lại và đọc lệnh thật |
 | 3. Bạn xác nhận | trả lời câu hỏi, hoặc thay stack: `--stack "python:backend,typescript-react:frontend"` | như vậy |
 | 4. Code nền | code nền offline của từng stack (`tools/cpk/library/stacks/<id>/scaffold/`); file đã có được giữ; `--generator` dùng trình tạo chính thức thay thế (ví dụ `npm create vite`) | không có |
-| 5. Kit | luật, vai, agent, gate, hook, CI, kb | như vậy; file dự án đã có nhận bản đề xuất `.cpk-new` |
+| 5. Kit | luật, vai, agent, gate, hook, CI, kb | như vậy, thêm một lượt AI tìm lệnh thật, quy định và workflow ([như `init --ai`](#để-ai-chỉnh-kit-theo-dự-án-init---ai)); file đã có được gộp |
 | 6. Kế hoạch | Claude soạn `PLAN.md` (mốc, độ phủ yêu cầu, rủi ro) và task brief nháp `T###` | chỉ khi có `--plan` |
 | 7. Kiểm | `check` và các bước tiếp theo | như vậy |
 
@@ -113,17 +113,44 @@ python3 tools/cpk/cpk_init.py init --target ../du-an --name du-an --type code \
 | `--approver`, `--lang` | người duyệt và nhận báo cáo (mặc định git user.name); ngôn ngữ viết cho người (mặc định en) |
 | `--models` | model từng vai: save, balanced (mặc định) hoặc quality ([chi tiết](van-hanh.md#model-cho-từng-vai)) |
 | `--sandbox` | bật sandbox cả cho phiên có người (macOS, Linux, WSL2) |
+| `--ai` | [để AI chỉnh Kit theo dự án](#để-ai-chỉnh-kit-theo-dự-án-init---ai); `--budget` là mức trần mỗi lượt (mặc định 3 USD), `--fresh` hỏi lại |
 | `--yes`, `--dry-run`, `--diff` | không hỏi; chỉ liệt kê; in diff và CLAUDE.md, roles.yaml mới |
 | `--workflow` | workflow giao việc: một mẫu, `from-project` ([vẽ lại cái đang có](workflow-giao-viec.md#vẽ-lại-workflow-dự-án-đang-có)) hoặc `none` |
 | `--from-proposal` | dùng đề xuất từ `cpk_init.py propose` (đường AI cũ: quét, đề xuất, rồi init) |
 
-Kit **không bao giờ ghi đè** file dự án: file đã có mà khác thì nhận `<tên>.cpk-new` bên cạnh để gộp tay. Sau init: tìm
+Kit **không bao giờ ghi đè** file dự án. Kit thêm phần của mình vào `.claude/settings.json` (hook và luật cấm; danh sách
+lệnh được phép vẫn là của bạn), `.gitignore`, `.gitattributes`, và giữ bản gốc trong `.cpk/backup/`. File khác đã có mà
+khác nội dung thì nhận `<tên>.cpk-new` bên cạnh để gộp tay. Sau init: tìm
 `TODO` trong `CLAUDE.md` và `.claude/rules/project/`, gộp các file `.cpk-new`, chạy `check`.
+
+### Để AI chỉnh Kit theo dự án: `init --ai`
+
+```bash
+python3 tools/cpk/cpk_init.py init --target ../du-an --ai --lang vi         # cho xem kết quả và từng dòng thay đổi
+python3 tools/cpk/cpk_init.py init --target ../du-an --ai --lang vi --yes   # ghi, dùng lại câu trả lời đó
+```
+
+Ở terminal, `init` hỏi có dùng AI không và hỏi lại trước khi ghi. Một lượt gọi chỉ đọc (1,48 USD trên một dự án thật
+khoảng 700 file) điền những gì bản mẫu không thể biết:
+
+| AI tìm | Quy tắc Kit áp dụng |
+|---|---|
+| lệnh kiểm tra của bạn | chỉ dùng khi chính repo đang chạy lệnh đó, là công cụ quen thuộc và không sửa file |
+| stack chưa có lệnh kiểm tra nào | không có gate, và Kit nói rõ; stack có trong thư viện thì không bao giờ bị bỏ |
+| lý do của vùng cấm, và vùng cấm còn thiếu | đường dẫn phải có thật; chỉ thêm, không bớt |
+| quy định nằm ngoài `CLAUDE.md` | chép vào `.claude/rules/project/00-project.md` kèm tên file nguồn |
+| thứ tự các agent của bạn làm việc | [vẽ ra](workflow-giao-viec.md#vẽ-lại-workflow-dự-án-đang-có), chưa import |
+
+Mục nào cũng cần câu trích mà Kit tìm thấy trong file; phần còn lại nằm ở "not used". Lệnh kiểm tra của Kit mà bạn không
+có thì vẫn giữ, trừ kiểm tra định dạng khi bạn đã có linter: file cũ sẽ làm mọi task hỏng. AI không thể bỏ luật cấm hay
+cho phép thêm lệnh trong `settings.json`. Vai ghi file được chạy các lệnh kiểm tra của bạn. Trong `CLAUDE.md` và
+`.pre-commit-config.yaml`, phần của Kit là một khối có đánh dấu, `apply` sẽ thay khối đó.
 
 **Dự án đã có CI và linter riêng:**
 
-- `.github/workflows/ci.yml` của bạn được giữ nguyên. Workflow giao việc tạo lúc cài sẽ vẽ các job của bạn; gate của
-  Kit chưa chạy trong CI của bạn cho tới khi bạn thêm job (bản đề xuất ở `ci.yml.cpk-new`).
+- `.github/workflows/ci.yml` của bạn được giữ nguyên. Workflow giao việc tạo lúc cài sẽ vẽ các job của bạn. Với `--ai`,
+  các gate chung của Kit (lộ khóa, vùng cấm, commit message) là một job trong `koa-kit.yml`; job này tốn phút Actions.
+  Không có `--ai` thì bản đề xuất ở `ci.yml.cpk-new` và gate của Kit chưa chạy trong CI của bạn.
 - Script Python của Kit có sẵn `# ruff: noqa`, `# fmt: off`, `# mypy: ignore-errors` ở đầu file nên linter của bạn bỏ
   qua đúng các file đó. Linter khác (Flake8, Pylint, ESLint) cần tự loại trừ.
 - Kit không đưa file cấu hình lồng vào dự án: code nền nằm lại trong Kit và `start` đọc ở đó.

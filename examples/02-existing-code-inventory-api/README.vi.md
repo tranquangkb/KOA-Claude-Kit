@@ -32,8 +32,8 @@ python3 tools/cpk/cpk_init.py start --target inventory-api --yes --plan --approv
 |---|---|---|
 | Code của bạn | không bị đụng: `git diff` trống sau khi chạy | |
 | Tri thức | yêu cầu, ràng buộc và bản đồ code, mỗi mục kèm câu trích | [summary](output/kb/summary.md), [requirements](output/kb/requirements.md), [constraints](output/kb/constraints.md), [code map](output/kb/code-map.md) |
-| Kit | luật, vai, agent, gate, hook, CI: 176 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [mọi file](output/files-created.txt) |
-| `.gitignore` của bạn | không bị ghi đè; các dòng của Kit được đề xuất bên cạnh trong `.gitignore.cpk-new` để gộp tay | [gitignore.cpk-new](output/gitignore.cpk-new) |
+| Kit | luật, vai, agent, gate, hook, CI: 257 file | [CLAUDE.md](output/CLAUDE.example.md), [roles.yaml](output/dot-claude/roles.yaml), [mọi file](output/files-created.txt) |
+| `.gitignore` của bạn | dòng của bạn giữ nguyên; các dòng của Kit thêm ở phía trên, trong một khối có đánh dấu | [gitignore.txt](output/gitignore.txt) |
 | Kế hoạch | 1 mốc: làm code khớp với quy tắc đã ghi | [PLAN.md](output/PLAN.md) |
 | Task nháp | T001 tạo yêu cầu đặt hàng lại như quy tắc đòi; T002 chỉ cho quản lý chỉnh tồn kho bằng tay | [T001](output/tasks/T001-create-reorder-requests.md), [T002](output/tasks/T002-manager-only-manual-adjustment.md) |
 | Câu hỏi | mâu thuẫn, ai được tính là quản lý, mục không nguồn | [OPEN.md](output/OPEN.md) |
@@ -45,6 +45,5 @@ Không có `--plan` thì dự án đã có code chỉ nhận tri thức và Kit,
 1. Quyết mâu thuẫn trong [OPEN.md](output/OPEN.md) (hệ thống có tạo yêu cầu đặt hàng lại không?) và ghi vào
    `DECISIONS.md`; trả lời ai được tính là quản lý.
 2. Duyệt các mục tri thức đúng: `python tools/koa/koa.py approve CON-001 REQ-001 REQ-002 MOD-001 --by "Sam Lee"`.
-3. Gộp `.gitignore.cpk-new` vào `.gitignore`, rồi xóa file `.cpk-new`.
-4. Cài gói để test import được (`pip install -e ".[dev]"`), rồi `bash gates/run_gates.sh --quick`.
-5. Duyệt T001 và chạy: `python tools/orchestrator/run_task.py T001`.
+3. Cài gói để test import được (`pip install -e ".[dev]"`), rồi `bash gates/run_gates.sh --quick`.
+4. Duyệt T001 và chạy: `python tools/orchestrator/run_task.py T001`.
