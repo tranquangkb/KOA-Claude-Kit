@@ -370,6 +370,15 @@ def gate_detail(task: str, name: str) -> dict:
         if c["exit"] is None:
             c["note"] = "exit code and time not in this log (written by an older run_gates.sh)"
         c["result"] = "NOT_RUN" if c["exit"] == 99 else "FAIL" if c["exit"] not in (None, 0) else "PASS" if c["exit"] == 0 else ""
+    # a check that failed was run again on the base commit ("compared with"): that result is the one that counts
+    kept: list[dict] = []
+    for c in checks:
+        if c["command"].startswith("compared with ") and kept and kept[-1]["gate"] == c["gate"]:
+            if c["exit"] == 0 and kept[-1]["result"] == "FAIL":
+                kept[-1].update(result="PASS", note="Only findings that main has already; this task adds none.")
+            continue
+        kept.append(c)
+    checks = kept
     return {"file": name, "task": task, "stamp": stamp, "results": results, "checks": checks,
             "text": redact(text[-LOG_MAX:]), "cut": len(text) > LOG_MAX}
 

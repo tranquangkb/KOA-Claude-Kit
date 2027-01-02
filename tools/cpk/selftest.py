@@ -330,6 +330,10 @@ def page_of_running_task(tmp: pathlib.Path) -> None:
         ok(len(runs) == 1 and runs[0]["log"] == "20260101-120000.log" and gates == {"GT-BUILD": "PASS", "GT-SEC": "FAIL"}
            and count == 1 and cards and cards[0]["gates"]["GT-BUILD"] == "PASS" and detail["checks"][0]["exit"] == 0,
            "the page reads the gate runs and logs of a running task from its worktree")
+        write(wt, "evidence/T001/known.log", "== GT-CLEAN: ruff check .\na.py:1:1: F1 old\n-- exit 1 in 1s\n== GT-CLEAN: compared with main\n"
+              "nothing new\n-- exit 0 in 1s\n== GT-SEC: bandit -r .\n-- exit 1 in 1s\n== GT-SEC: compared with main\n-- exit 1 in 1s\n")
+        ok([(c["tool"], c["result"]) for c in serve.gate_detail("T001", "known.log")["checks"]] == [("ruff", "PASS"), ("bandit", "FAIL")],
+           "a check whose findings main has already is not shown as failed; one with new findings is")
         (repo / "tools/orchestrator/state.json").write_text(json.dumps(
             {"tasks": {"T001": {"status": "doing", "worktree": "/etc"}}}), encoding="utf-8")
         ok(bs.worktree_of("T001") is None and bs.gates("T001")[1] == 0 and serve.gate_runs("T001") == [],
