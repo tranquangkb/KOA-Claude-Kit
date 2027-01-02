@@ -84,7 +84,8 @@ Then every piece of work follows the same loop:
 
 1. Read `kb/summary.md`, answer `OPEN.md`, approve the knowledge you agree with: `python tools/koa/koa.py approve REQ-001 --by "<name>"`.
 2. Read `PLAN.md` and the draft briefs in `tasks/`; set `status: approved` on the ones to start.
-3. Run a task: `python tools/orchestrator/run_task.py T001`, or work on it in Claude Code.
+3. Run a task: `python tools/orchestrator/run_task.py T001`, or work on it in Claude Code. All approved tasks in the order of
+   their dependencies: `python tools/orchestrator/run_queue.py run`.
 4. See progress, gates and cost live: `python3 tools/status/serve.py`, then open http://127.0.0.1:8765 (see below).
 5. Every 20 runs the agent audit suggests cheaper or stronger models per role and rules to trim (`cpk_init.py audit`);
    nothing changes until you run the `cpk_init.py models` command it gives. See [model per role and audit](docs/operations.md#model-per-role).

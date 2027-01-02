@@ -23,6 +23,10 @@ const FLOW = (() => {
     return lines.length > 2 ? [lines[0], cut(lines.slice(1).join(" "), n)] : lines.map((l) => cut(l, n));
   };
   const cut = (t, n) => { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+  // how many characters fit a width: about 7.6px per bold character and 6.6px per character of the small line
+  const BOLD_PX = 7.6, SMALL_PX = 6.6;
+  const fits = (width, px) => Math.max(4, Math.floor(width / px));
+  const laneName = (i) => i % 2 ? "lane-name alt" : "lane-name";
   const GATE_CMD = /(pytest|test|gate|ruff|lint|eslint|mypy|tsc|build|check)/i;
 
   // ---------- models ----------
@@ -135,8 +139,10 @@ const FLOW = (() => {
 
   // ---------- drawing ----------
 
-  // Sideways position of each diagram (by page), kept while the page refreshes itself; cleared when a page is opened.
+  // Scroll position (left, top) and "whole diagram" choice of each diagram (by page), kept while the page refreshes
+  // itself; cleared when a page is opened.
   const pos = {};
+  const fit = {};
 
   function draw(model, caption, key) {
     const { lanes, nodes, edges } = model;
@@ -148,7 +154,7 @@ const FLOW = (() => {
         s("path", { d: "M0 0L10 5L0 10z", class: "arrow" }))));
     lanes.forEach((name, i) => {
       svg.append(s("rect", { x: 0, y: i * LANE, width: W, height: LANE, class: i % 2 ? "lane alt" : "lane" }),
-        s("text", { x: 12, y: i * LANE + LANE / 2 + 4, class: "lane-name" }, name));
+        s("text", { x: 12, y: i * LANE + LANE / 2 + 4, class: laneName(i) }, name));
     });
     svg.append(s("line", { x1: HEAD - 8, y1: 0, x2: HEAD - 8, y2: H, class: "lane-line" }));
     for (const e of edges) {
@@ -169,8 +175,8 @@ const FLOW = (() => {
       if (n.kind === "task") {
         shape = s("g", { class: cls },
           s("rect", { x: x - TW / 2, y: y - TH / 2, width: TW, height: TH, rx: 10 }),
-          s("text", { x: x - TW / 2 + 10, y: y - 5, class: "t1" }, cut(n.label, 16)),
-          s("text", { x: x - TW / 2 + 10, y: y + 13, class: "t2" }, cut(n.sub, 20)));
+          s("text", { x: x - TW / 2 + 10, y: y - 5, class: "t1" }, cut(n.label, fits(TW - 20, BOLD_PX))),
+          s("text", { x: x - TW / 2 + 10, y: y + 13, class: "t2" }, cut(n.sub, fits(TW - 20, SMALL_PX))));
       } else if (n.kind === "gateway") {
         shape = s("g", { class: cls },
           s("path", { d: `M${x} ${y - GW}L${x + GW} ${y}L${x} ${y + GW}L${x - GW} ${y}z` }),
@@ -189,40 +195,54 @@ const FLOW = (() => {
       });
       svg.append(el);
     });
-    const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
     // open the diagram where the work is now: the running shape, else the last one that happened
     let focus = nodes.findIndex((n) => n.state === "running");
     if (focus < 0) focus = nodes.map((n) => n.state !== "todo").lastIndexOf(true);
-    const wrap = h("div", { class: "flowwrap" }, svg);
-    const target = () => Math.max(0, cx(Math.max(focus, 0)) - wrap.clientWidth / 2);
-    wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
-    wrap._place = () => {  // first open: the step running now; later: where the person left it (see settle)
-      if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
-      wrap.scrollLeft = key && key in pos ? pos[key] : target();
-      if (key) pos[key] = wrap.scrollLeft;
-    };
-    const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
-      onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
-    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
-      wrap,
-      h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")));
+    focus = Math.max(focus, 0);
+    return frame(svg, W, caption, key, { x: cx(focus), y: cy(nodes[focus]) });
   }
 
   // ---------- a BPMN file drawn from its own diagram (shapes and edges), with the live state laid over it ----------
 
-  function frame(svg, W, caption, key, focusX, extra) {
+  // The frame of a diagram: the scroll area, the buttons, the legend. focus is the centre of the step to show.
+  function frame(svg, W, caption, key, focus, extra) {
     const wrap = h("div", { class: "flowwrap" }, svg);
-    const target = () => Math.max(0, focusX - wrap.clientWidth / 2);
-    wrap.addEventListener("scroll", () => { if (key) pos[key] = wrap.scrollLeft; }, { passive: true });
-    wrap._place = () => {
-      if (!(wrap.clientWidth && W > wrap.clientWidth)) return;
-      wrap.scrollLeft = key && key in pos ? pos[key] : target();
-      if (key) pos[key] = wrap.scrollLeft;
+    const names = [...svg.querySelectorAll(".lane-name")];
+    let whole = !!(key && fit[key]);
+    const scale = () => svg.getBoundingClientRect().width / W || 1;
+    const target = () => ({ left: Math.max(0, focus.x * scale() - wrap.clientWidth / 2),
+      top: Math.max(0, focus.y * scale() - wrap.clientHeight / 2) });
+    // the lane names stay at the left edge while the diagram scrolls sideways
+    const pinNames = () => names.forEach((t) => t.setAttribute("transform", `translate(${wrap.scrollLeft / scale()} 0)`));
+    const remember = () => { if (key) pos[key] = { left: wrap.scrollLeft, top: wrap.scrollTop }; };
+    wrap.addEventListener("scroll", () => { remember(); pinNames(); }, { passive: true });
+    wrap._place = () => {  // first open: the step running now; later: where the person left it (see settle)
+      if (!wrap.clientWidth) return;
+      const p = key && key in pos ? pos[key] : target();
+      wrap.scrollLeft = p.left;
+      wrap.scrollTop = p.top;
+      remember();
+      pinNames();
     };
     const now = h("button", { class: "now-btn", title: "Scroll to the step running now",
-      onclick: () => wrap.scrollTo({ left: target(), behavior: "smooth" }) }, "Current step");
+      onclick: () => wrap.scrollTo({ ...target(), behavior: "smooth" }) }, "Current step");
+    const all = h("button", { class: "now-btn", onclick: () => {
+      whole = !whole;
+      if (key) fit[key] = whole;
+      showSize();
+      wrap.scrollTo(target());
+      pinNames();
+    } });
+    const showSize = () => {  // the whole drawing fits the frame's width, or it has its actual size
+      svg.style.width = whole ? "100%" : "";
+      svg.style.height = whole ? "auto" : "";
+      all.textContent = whole ? "Actual size" : "Whole diagram";
+      all.title = whole ? "Show the drawing at its actual size" : "Fit the whole drawing into the frame";
+      all.setAttribute("aria-pressed", String(whole));
+    };
+    showSize();
     const legend = ["done", "running", "failed", "todo"].map((k) => [h("i", { class: "lg " + k }), k === "todo" ? "not started" : k]);
-    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), now),
+    return h("div", { class: "panel flowpanel" }, h("div", { class: "flowhead" }, h("h2", {}, caption), h("div", { class: "flowbtns" }, now, all)),
       wrap, h("div", { class: "legend muted" }, legend, h("span", {}, "Tap a shape to see what went in and came out.")), extra || null);
   }
 
@@ -246,7 +266,7 @@ const FLOW = (() => {
     lanes.forEach((l, i) => {
       const b = l.bounds;
       svg.append(s("rect", { x: b.x, y: b.y, width: b.width, height: b.height, class: i % 2 ? "lane alt" : "lane" }),
-        s("text", { x: b.x + 8, y: b.y + 18, class: "lane-name" }, l.name));
+        s("text", { x: b.x + 8, y: b.y + 18, class: laneName(i) }, l.name));
     });
     for (const f of flows) {
       const d = "M" + f.points.map((p) => `${p[0]} ${p[1]}`).join("L");
@@ -263,11 +283,11 @@ const FLOW = (() => {
       }
     }
     for (const a of assoc) svg.append(s("path", { d: "M" + a.points.map((p) => `${p[0]} ${p[1]}`).join("L"), class: "assoc" }));
-    let focusX = x0;
+    let focusX = x0, focusY = y0;
     for (const n of nodes) {
       const b = n.bounds, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
       const st = states[n.id] || opts.base || "todo";
-      if (st === "running" || (st !== "todo" && st !== "plain" && focusX < cx)) focusX = cx;
+      if (st === "running" || (st !== "todo" && st !== "plain" && focusX < cx)) { focusX = cx; focusY = cy; }
       const cls = `node ${n.tag === "subProcess" ? "task sub" : n.tag.includes("Gateway") ? "gateway" : n.tag.includes("Event") ? (n.tag === "endEvent" ? "end" : "start") : "task"} ${st}${marks.has(n.id) ? " marked" : ""}`;
       let g;
       if (n.tag.includes("Gateway")) {
@@ -279,9 +299,10 @@ const FLOW = (() => {
           s("text", { x: cx, y: b.y + b.height + 14, class: "t2", "text-anchor": "middle" }, cut(n.name, 22)));
       } else {
         const tag = n.prefix ? `${n.prefix}:${n.ref}` : "";
+        const inner = b.width - 16;
         g = s("g", { class: cls }, s("rect", { x: b.x, y: b.y, width: b.width, height: b.height, rx: 10 }),
-          tag ? s("text", { x: b.x + 8, y: b.y + 18, class: "t2" }, cut(tag, n.approval ? 14 : 20)) : null,
-          wrap2(n.label || n.name, 17).map((line, i) => s("text", { x: b.x + 8, y: b.y + (tag ? 38 : 30) + i * 16, class: "t1" }, line)),
+          tag ? s("text", { x: b.x + 8, y: b.y + 18, class: "t2" }, cut(tag, fits(n.approval ? inner - 22 : inner, SMALL_PX))) : null,
+          wrap2(n.label || n.name, fits(inner, BOLD_PX)).map((line, i) => s("text", { x: b.x + 8, y: b.y + (tag ? 38 : 30) + i * 16, class: "t1" }, line)),
           n.tag === "subProcess" ? [s("rect", { x: cx - 7, y: b.y + b.height - 16, width: 14, height: 14, class: "plus" }),
             s("path", { d: `M${cx - 4} ${b.y + b.height - 9}H${cx + 4}M${cx} ${b.y + b.height - 13}V${b.y + b.height - 5}`, class: "plus-mark" })] : null,
           n.approval ? s("g", { class: "who" }, s("title", {}, "a person's step"),  // BPMN user task: a small person
@@ -304,16 +325,17 @@ const FLOW = (() => {
       a.addEventListener("click", (ev) => { ev.preventDefault(); if (opts.onData) opts.onData(d); });
       svg.append(a);
     }
-    return { svg, W, focusX: focusX - x0 };
+    return { svg, W, focusX: focusX - x0, focusY: focusY - y0 };
   }
 
   function bpmn(model, opts, caption, key, extra) {
-    const { svg, W, focusX } = bpmnSvg(model, opts);
-    return frame(svg, W, caption, key, focusX, extra);
+    const { svg, W, focusX, focusY } = bpmnSvg(model, opts);
+    return frame(svg, W, caption, key, { x: focusX, y: focusY }, extra);
   }
 
   // called right after the diagram is in the page, before the browser paints
   const settle = (root) => { for (const w of root.querySelectorAll(".flowwrap")) if (w._place) w._place(); };
 
-  return { task, agent, draw, settle, bpmn, bpmnSvg, open: null, reset: () => { for (const k of Object.keys(pos)) delete pos[k]; } };
+  return { task, agent, draw, settle, bpmn, bpmnSvg, open: null,
+    reset: () => { for (const k of Object.keys(pos)) delete pos[k]; for (const k of Object.keys(fit)) delete fit[k]; } };
 })();

@@ -38,7 +38,7 @@ from redact import redact  # noqa: E402
 
 ROOT = build_status.ROOT
 WEB = HERE / "web"
-COLUMNS = {"todo": ("Not started", ("draft", "approved")), "running": ("Running", ("doing", "review", "waiting_human")),
+COLUMNS = {"todo": ("Not started", ("draft", "approved")), "running": ("In progress", ("doing", "review", "waiting_human")),
            "blocked": ("Blocked", ("blocked", "review_fail")), "done": ("Done", ("merged", "dropped"))}
 LOG_MAX = 200_000
 CI_CACHE: dict[str, tuple[float, object]] = {}
@@ -80,7 +80,7 @@ def all_tasks_with_live() -> list[str]:
 def gate_runs(task: str) -> list[dict]:
     """The runs in evidence/<task>/summary.md. run_task.py writes GT-SCOPE (checked after the coder, before the gates)
     between runs: such a line belongs to the run after it, or to the last run when no run follows yet."""
-    text = build_status.read(ROOT / "evidence" / task / "summary.md")
+    text = build_status.read(build_status.evidence_file(task, "summary.md"))
     runs: list[dict] = []
     scope: list[dict] = []
     for line in text.splitlines():
@@ -89,7 +89,7 @@ def gate_runs(task: str) -> list[dict]:
             stamp = m.group(1)
             log = f"{stamp}.log"
             runs.append({"stamp": stamp, "sha": m.group(2) or "", "results": scope,
-                         "log": log if (ROOT / "evidence" / task / log).exists() else ""})
+                         "log": log if build_status.evidence_file(task, log).exists() else ""})
             scope = []
             continue
         m = re.match(r"^(GT-[A-Z0-9-]+)\s+(PASS|FAIL|NOT_RUN)(.*)$", line)
@@ -105,8 +105,21 @@ def gate_runs(task: str) -> list[dict]:
     return runs
 
 
+def queue_state() -> dict:
+    """What run_queue.py and the wait for the usage limit wrote into state.json: the line under the numbers of the board."""
+    try:
+        state = json.loads(build_status.read(ROOT / "tools/orchestrator/state.json") or "{}")
+        queue = state.get("queue") or {}
+        return {"running": str(queue.get("running") or ""), "note": str(queue.get("note") or ""),
+                "updated": str(queue.get("updated") or ""), "limit_until": str(state.get("limit_until") or ""),
+                "why": {str(t["id"]): str(t["why"]) for t in queue.get("tasks", []) if t.get("why")}}
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return {}
+
+
 def board() -> dict:
     data = build_status.collect()
+    queue = queue_state()
     running_agents = {t: [a for a in agent_files(t) if a["status"] == "running"] for t in all_tasks_with_live()}
     cols = {k: {"title": v[0], "tasks": []} for k, v in COLUMNS.items()}
     for r in data["rows"]:
@@ -116,26 +129,95 @@ def board() -> dict:
             "id": r["id"], "title": r["title"], "status": r["status"], "label": label[0], "tone": label[1],
             "gates": r["gates"], "review": r["review"], "rounds": r["rounds"], "max_rounds": r["max_rounds"],
             "reason": r["reason"], "usd": round(r["usd"], 2), "tokens": r["tokens"],
+            "waits": queue.get("why", {}).get(r["id"], "") if col == "todo" else "",
             "running": [a["agent"] for a in running_agents.get(r["id"], [])]})
     return {"project": build_status.PROJECT, "columns": cols, "open": data["open"], "decisions": data["decisions"],
             "humans": data["humans"], "updated": data["updated"], "total_usd": round(data["total_usd"], 2),
-            "total_tokens": data["total_tokens"], "adhoc_running": len(running_agents.get("adhoc", []))}
+            "total_tokens": data["total_tokens"], "adhoc_running": len(running_agents.get("adhoc", [])),
+            "queue": {k: v for k, v in queue.items() if k != "why"}}
+
+
+def local_time(text: str) -> dt.datetime | None:
+    """A time from the logs as local time without a zone, or None."""
+    try:
+        when = dt.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return when.astimezone().replace(tzinfo=None) if when.tzinfo else when
+
+
+def event_text(e: dict) -> str | None:
+    """One sentence for a step the orchestrator recorded; None for a step with nothing left to show."""
+    kind = e.get("kind", "")
+    who = e.get("agent") or "?"
+    if kind == "agent_start":
+        return f"{who} started"
+    if kind == "agent_end":
+        return f"{who} " + ("failed" if re.search(r"fail|error", str(e.get("result", ""))) else "finished")
+    if kind == "gates_start":
+        return "quick run" if e.get("quick") else "full run"
+    if kind == "gates_end":
+        bad = list(dict.fromkeys(re.findall(r"^(GT-[A-Z0-9-]+)\s+FAIL", str(e.get("lines", "")), re.M)))
+        return "passed" if e.get("passed") else ("failed: " + ", ".join(bad) if bad else "failed")
+    fields = {k: v for k, v in e.items() if k not in ("at", "kind") and v not in ("", None)}
+    if kind != "state":
+        return ", ".join(f"{k}: {v}" for k, v in fields.items())
+    parts = []
+    if "status" in fields:
+        label = build_status.STATUS.get(fields["status"], (str(fields["status"]),))[0]
+        parts.append(f"{label}: {fields['blocked_reason']}" if fields.get("blocked_reason") else label)
+        fields = {k: v for k, v in fields.items() if k not in ("status", "blocked_reason")}
+    parts += [f"{k}: {v}" for k, v in fields.items()]
+    return ", ".join(parts) or None
+
+
+def event_history(task: str) -> tuple[list[dict], list[list]]:
+    """The recorded steps as lines, and the gate runs they show: [start, end, line of the end] of each pair."""
+    history, pairs, start = [], [], None
+    for e in read_jsonl(live.live_dir(ROOT, task) / "events.jsonl"):
+        text = event_text(e)
+        if text is None:
+            continue
+        line = {"at": e.get("at", ""), "kind": e.get("kind", ""), "text": text}
+        history.append(line)
+        if line["kind"] == "gates_start":
+            start = local_time(line["at"])
+        elif line["kind"] == "gates_end":
+            end = local_time(line["at"])
+            if start and end:
+                pairs.append([start, end, line])
+            start = None
+    return history, pairs
+
+
+def gate_run_line(run: dict, pairs: list[list]) -> dict | None:
+    """The line of one gate run; when a gates_start/gates_end pair encloses it, the pair's line gets the log link."""
+    stamp = run["stamp"]
+    at = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}" \
+        if re.fullmatch(r"\d{8}-\d{6}", stamp) else stamp
+    when = local_time(at)
+    pair = next((p for p in pairs if when and p[0] <= when <= p[1]), None)
+    if pair:
+        pairs.remove(pair)
+        if run["log"]:
+            pair[2]["log"] = run["log"]
+        return None
+    bad = [x["gate"] for x in run["results"] if x["result"] == "FAIL"]
+    return {"at": at, "kind": "gates", "log": run["log"],
+            "text": ("failed: " + ", ".join(bad)) if bad else f"{len(run['results'])} gates, none failed"}
 
 
 def task_detail(task: str) -> dict:
     data = build_status.collect()
     row = next((r for r in data["rows"] if r["id"] == task), None)
-    history = []
-    for e in read_jsonl(live.live_dir(ROOT, task) / "events.jsonl"):
-        history.append({"at": e.get("at", ""), "kind": e.get("kind", ""),
-                        "text": ", ".join(f"{k}: {v}" for k, v in e.items() if k not in ("at", "kind") and v != "")})
+    if row:
+        label = build_status.STATUS.get(row["status"], (row["status"], "idle"))
+        row = {**row, "label": label[0], "tone": label[1]}
+    history, pairs = event_history(task)
     for run in gate_runs(task):
-        stamp = run["stamp"]
-        at = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}" \
-            if re.fullmatch(r"\d{8}-\d{6}", stamp) else stamp
-        bad = [x["gate"] for x in run["results"] if x["result"] == "FAIL"]
-        history.append({"at": at, "kind": "gates", "log": run["log"],
-                        "text": ("failed: " + ", ".join(bad)) if bad else f"{len(run['results'])} gates, none failed"})
+        line = gate_run_line(run, pairs)
+        if line:
+            history.append(line)
     if not (live.live_dir(ROOT, task) / "agents").is_dir():
         for r in read_jsonl(ROOT / "evidence" / task / "claude-runs.jsonl"):
             history.append({"at": r.get("at", ""), "kind": "agent_run",
@@ -179,19 +261,36 @@ def steps_from_output(out: str) -> list[dict]:
     return steps
 
 
+def reviewer_answer(out: str) -> dict | None:
+    """The answer of a reviewer: the whole output is {"verdict": "PASS"|"FAIL", "reasons": "..."}; else None."""
+    try:
+        obj = json.loads(out)
+    except ValueError:
+        return None
+    if isinstance(obj, dict) and obj.get("verdict") in ("PASS", "FAIL") and isinstance(obj.get("reasons", ""), str):
+        return obj
+    return None
+
+
 def agent_summary(rec: dict) -> dict:
     """What a reader needs first, read from the record without a model: result, numbers, failures."""
     out = rec.get("output") or ""
     steps = rec.get("steps") or steps_from_output(out)
+    verdict = reviewer_answer(out)
     result = next((re.sub(r"^[#*>\-\s]+", "", l).strip() for l in out.splitlines()
                    if l.strip() and not l.strip().startswith("$") and not l.strip().endswith(":")
                    and not FILE_LINE.match(l) and re.search(r"\w", l)), "")
+    reasons = ""
+    if verdict:
+        reasons = verdict.get("reasons", "")
+        first = next((l.strip() for l in reasons.splitlines() if l.strip()), "")
+        result = f"{verdict['verdict']}: {first}"
     files = sorted({s["target"] for s in steps if s.get("tool") in EDIT_TOOLS and s.get("target")})
     commands = [s for s in steps if s.get("tool") == "Bash"]
     passed = sum(int(n) for n in re.findall(r"\b(\d+) passed\b", out))
     failed = sum(int(n) for n in re.findall(r"\b(\d+) failed\b", out))
     gates = dict(GATE_LINE.findall(out))
-    bad_lines = [l for l in out.splitlines() if ERROR_LINE.search(l) and not re.search(r"\b0 failed\b", l)]
+    bad_lines = [] if verdict else [l for l in out.splitlines() if ERROR_LINE.search(l) and not re.search(r"\b0 failed\b", l)]
     failed_steps = [s for s in steps if not s.get("ok", True)]
     secs = None
     if isinstance(rec.get("duration_ms"), (int, float)):
@@ -203,7 +302,10 @@ def agent_summary(rec: dict) -> dict:
             secs = None
     return {"result": redact(result[:300]), "files": files[:50], "file_count": len(files),
             "command_count": len(commands), "tests_passed": passed, "tests_failed": failed, "gates": gates,
-            "error_count": max(len(failed_steps), len(bad_lines)), "errors": [redact(l.strip()[:200]) for l in bad_lines[:5]],
+            "verdict": verdict["verdict"] if verdict else "", "reasons": redact(reasons),
+            "failed_steps": len(failed_steps),
+            "error_count": len(failed_steps) if verdict else max(len(failed_steps), len(bad_lines)),
+            "errors": [redact(l.strip()[:200]) for l in bad_lines[:5]],
             "seconds": secs, "tokens": rec.get("tokens"), "cost_usd": rec.get("cost_usd"),
             "tool_calls": rec.get("tool_calls") or (len(rec["steps"]) if rec.get("steps") else None),
             "steps_from": "transcript" if rec.get("steps") else "answer", "steps": steps}
@@ -230,7 +332,7 @@ def tool_of(cmd: str) -> str:
 
 def gate_detail(task: str, name: str) -> dict:
     """One gate run: per command its gate, tool, exit code, time, counts and findings; the whole log too."""
-    f = ROOT / "evidence" / task / name
+    f = build_status.evidence_file(task, name)
     text = f.read_text(encoding="utf-8", errors="replace")
     stamp = name.removesuffix(".log")
     results = next((r["results"] for r in gate_runs(task) if r["stamp"] == stamp), [])
@@ -502,8 +604,15 @@ def output_file(task: str, stamp: str, token: str) -> dict:
         return {"name": name, "artifact": name.split(":", 1)[1], "text": "", "missing": False,
                 "note": "a CI artifact: open the CI run to see it"}
     rel = name.replace("{task}", task).replace("{stamp}", stamp)
-    path = (ROOT / rel).resolve()
-    if ROOT.resolve() not in path.parents or not path.is_file():
+    prefix = f"evidence/{task}/"
+    path, bases = ROOT / rel, [ROOT.resolve()]
+    wt = build_status.worktree_of(task)
+    if rel.startswith(prefix):
+        path = build_status.evidence_file(task, rel[len(prefix):])
+        if wt:
+            bases.append((wt / "evidence" / task).resolve())
+    path = path.resolve()
+    if not any(b in path.parents for b in bases) or not path.is_file():
         return {"name": name, "path": rel, "missing": True, "text": ""}
     raw = path.read_bytes()[:LOG_MAX]
     return {"name": name, "path": rel, "missing": False, "bytes": path.stat().st_size,

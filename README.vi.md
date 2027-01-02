@@ -82,7 +82,8 @@ Sau đó mọi việc đi theo cùng một vòng:
 
 1. Đọc `kb/summary.md`, trả lời `OPEN.md`, duyệt các mục tri thức bạn đồng ý: `python tools/koa/koa.py approve REQ-001 --by "<tên>"`.
 2. Đọc `PLAN.md` và task brief nháp trong `tasks/`; đổi `status: approved` ở task muốn bắt đầu.
-3. Chạy một task: `python tools/orchestrator/run_task.py T001`, hoặc làm trong Claude Code.
+3. Chạy một task: `python tools/orchestrator/run_task.py T001`, hoặc làm trong Claude Code. Chạy mọi task đã duyệt theo thứ
+   tự phụ thuộc: `python tools/orchestrator/run_queue.py run`.
 4. Xem tiến độ, gate và chi phí trực tiếp: `python3 tools/status/serve.py`, rồi mở http://127.0.0.1:8765 (xem bên dưới).
 5. Cứ 20 lần chạy, audit agent gợi ý model rẻ hơn hoặc mạnh hơn cho từng vai và rule nên gọn lại (`cpk_init.py audit`);
    không gì đổi tới khi bạn chạy lệnh `cpk_init.py models` mà nó đưa. Xem [model từng vai và audit](docs/vi/van-hanh.md#model-cho-từng-vai).

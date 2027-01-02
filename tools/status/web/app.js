@@ -56,6 +56,14 @@ const q = () => search.value.trim().toLowerCase();
 const matches = (...parts) => !q() || parts.join(" ").toLowerCase().includes(q());
 const empty = (text) => h("div", { class: "empty" }, text);
 const link = (href, text) => h("a", { href }, text);
+const num = (n) => Number(n).toLocaleString();
+const reasonTone = (status) => ["blocked", "review_fail"].includes(status) ? "bad" : "warn";
+const verdictChip = (s) => s && s.verdict ? chip(s.verdict, s.verdict === "PASS" ? "good" : "bad") : null;
+// the result is red only when the run failed, tests failed or a step failed; a word in the prose does not count
+const resultBad = (a, s) => a.status === "failed" || s.tests_failed > 0 || s.failed_steps > 0;
+const answerText = (a, s) => s.verdict ? s.reasons || "" : a.output;
+const SENTENCE = new Set(["state", "agent_start", "agent_end", "gates_start", "gates_end"]);
+const stepText = (e) => SENTENCE.has(e.kind) ? e.text : `${e.kind}: ${e.text}`;
 
 // ---------- views ----------
 
@@ -81,11 +89,15 @@ async function boardView() {
           Object.entries(t.gates).map(([g, r]) => h("span", { class: "g " + (TONE[r] || "idle"), title: g + " " + r }, g.slice(3))),
           t.rounds ? h("span", {}, `round ${t.rounds}/${t.max_rounds}`) : null,
           t.usd ? h("span", {}, `${t.usd.toFixed(2)} USD`) : null),
-        t.reason ? h("div", { class: "reason" }, t.reason) : null));
+        t.waits ? h("div", { class: "waits" }, t.waits) : null,
+        t.reason ? h("div", { class: "reason " + reasonTone(t.status) }, t.reason) : null));
     return h("div", { class: "col " + key }, h("h2", {}, h("i", {}), h("span", {}, col.title), h("em", {}, cards.length)),
       cards.length ? cards : empty("None"));
   });
-  return [kpis, h("div", { class: "board" }, cols)];
+  const u = b.queue || {};
+  const lines = [u.limit_until ? `The usage limit of the Claude account is reached. Work goes on at ${when(u.limit_until)}.` : null,
+    u.running ? `The queue works on ${u.running} since ${when(u.updated)}.` : u.note ? `The queue ended ${when(u.updated)}: ${u.note}.` : null].filter(Boolean);
+  return [kpis, lines.length ? h("p", { class: "queue" + (u.limit_until ? " warn" : "") }, lines.join(" ")) : null, h("div", { class: "board" }, cols)];
 }
 
 async function taskView(id) {
@@ -96,13 +108,13 @@ async function taskView(id) {
   const last = t.history.filter((e) => e.at).at(-1) || t.history.at(-1);  // steps without a time (a review file) sort last
   const now = h("div", { class: "panel" }, h("h2", {}, "Now"),
     h("dl", {},
-      h("dt", {}, "Status"), h("dd", {}, r.status ? chip(r.status, r.status === "merged" ? "good" : /block|fail/.test(r.status) ? "bad" : "warn") : "-"),
+      h("dt", {}, "Status"), h("dd", {}, r.status ? chip(r.label || r.status, r.tone || (r.status === "merged" ? "good" : /block|fail/.test(r.status) ? "bad" : "warn")) : "-"),
       h("dt", {}, "Running"), h("dd", {}, running.length ? running.map((a) => [h("span", { class: "dot" }), " ", link(`#/task/${id}/agent/${a.file}`, a.agent), " "]) : "nothing"),
-      h("dt", {}, "Last step"), h("dd", {}, last ? `${when(last.at)} ${last.kind}: ${last.text}` : "-"),
+      h("dt", {}, "Last step"), h("dd", {}, last ? `${when(last.at)} ${stepText(last)}` : "-"),
       h("dt", {}, "Rounds"), h("dd", {}, r.rounds ? `${r.rounds}/${r.max_rounds}` : "-"),
       h("dt", {}, "Review"), h("dd", {}, r.review || "-"),
-      h("dt", {}, "Cost"), h("dd", {}, r.usd !== undefined ? `${r.usd.toFixed(2)} USD, ${r.tokens} tokens` : "-")),
-    r.reason ? h("div", { class: "reason bad" }, r.reason) : null,
+      h("dt", {}, "Cost"), h("dd", {}, r.usd !== undefined ? `${r.usd.toFixed(2)} USD, ${num(r.tokens)} tokens` : "-")),
+    r.reason ? h("div", { class: "reason " + reasonTone(r.status) }, r.reason) : null,
     t.waiting.length ? h("div", {}, "Waiting for the approver: ", t.waiting.map((o) => o.join(" · ")).join("; ")) : null);
   const hist = t.history.filter((e) => matches(e.kind, e.text)).map((e) => h("li", {},
     h("span", { class: "when" }, when(e.at) || "-"), h("span", { class: "kind" }, e.kind),
@@ -121,17 +133,12 @@ async function taskView(id) {
     ["GT-REVIEW", ["PASS", "FAIL", "STALE"].includes(r.review) ? r.review : "", r.review && r.review !== "NOT_RUN" ? `review ${r.review}` : "after the gates pass"],
     ["GT-HUMAN", st === "merged" ? "PASS" : st === "waiting_human" ? "waiting" : "", st === "waiting_human" ? "waiting for the approver" : "before the merge, when required"]]
     .filter(([g]) => cat.gates.some((x) => x.name === g));
-  const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
   const wf = await api("workflow/task/" + id).catch(() => ({ exists: false }));
-  const drawFlow = (c) => wf.exists && wf.model
-    ? FLOW.bpmn(wf.model, { states: overlay(wf.model, t, c), onNode: (n) => openShape(n, wf.model, t, c) },
-      `Workflow · version ${wf.version}${wf.kept ? " (the one this task started with)" : ""}`, "task:" + id)
-    : FLOW.draw(FLOW.task(t, c), "Workflow", "task:" + id);
-  const flow = h("div", {}, drawFlow(lastCI.get(id) || null));
+  const ci = h("ul", { class: "rows" }, h("li", { class: "muted" }, "Loading GitHub Actions…"));
+  const flow = taskFlowBox(t, wf, "Workflow");
   api("ci/" + id).then((c) => {
-    lastCI.set(id, c);
     ci.replaceChildren(...ciRows(c));
-    if (c._new && c.runs && c.runs.length) { flow.replaceChildren(drawFlow(c)); FLOW.settle(flow); }
+    flow.update(c);
   }).catch((e) => ci.replaceChildren(h("li", { class: "muted" }, e.message)));
   return [flow, now, h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "History"), h("ul", { class: "rows" }, hist.length ? hist : empty("No steps recorded yet"))),
@@ -166,9 +173,9 @@ async function agentView(id, file) {
   const gatesBad = gateList.filter(([, r]) => r === "FAIL").length;
   const stat = (n, label, tone) => h("div", { class: "stat " + (tone || "") }, h("b", {}, n), h("span", {}, label));
   const head = h("div", { class: "panel sum" },
-    h("div", { class: "sum-top" }, chip(a.status), h("b", {}, a.agent),
+    h("div", { class: "sum-top" }, chip(a.status), verdictChip(s), h("b", {}, a.agent),
       h("span", { class: "muted" }, a.source === "orchestrator" ? "run by the orchestrator" : "sub-agent in a Claude Code session")),
-    h("p", { class: "result" + (a.status === "failed" || s.errors.length ? " bad" : "") },
+    h("p", { class: "result" + (resultBad(a, s) ? " bad" : "") },
       running ? "Still running. This page updates by itself." : (s.result || "No answer recorded.")),
     h("p", { class: "asked" }, h("span", { class: "muted" }, "Asked: "), (a.task || "").split("\n").find((l) => l.trim()) || "-"),
     h("div", { class: "stats" },
@@ -181,8 +188,8 @@ async function agentView(id, file) {
     h("dl", { class: "facts" },
       h("dt", {}, "Started"), h("dd", {}, when(a.started) || "-"),
       h("dt", {}, "Took"), h("dd", {}, running ? "running" : dur(s.seconds)),
-      h("dt", {}, "Tokens"), h("dd", {}, s.tokens ? Number(s.tokens).toLocaleString() : "-"),
-      h("dt", {}, "Cost"), h("dd", {}, s.cost_usd ? `${s.cost_usd} USD` : "-")));
+      h("dt", {}, "Tokens"), h("dd", {}, s.tokens ? num(s.tokens) : "-"),
+      h("dt", {}, "Cost"), h("dd", {}, s.cost_usd ? `${Number(s.cost_usd).toFixed(2)} USD` : "-")));
   const steps = s.steps.filter((x) => matches(x.tool, x.target, x.note || ""));
   const timeline = h("div", { class: "panel" },
     h("h2", {}, "What it did", h("span", { class: "muted small" },
@@ -192,8 +199,8 @@ async function agentView(id, file) {
       x.ok === false ? h("span", { class: "why" }, x.note ? `failed: ${x.note}` : "failed") : null)))
       : empty(running ? "Steps show when the agent finishes." : "No steps recorded."));
   const extra = [];
-  if (s.errors.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Errors in the answer"),
-    h("ul", { class: "rows" }, s.errors.map((e) => h("li", { class: "bad" }, e)))));
+  if (s.errors.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Lines that mention an error"),
+    h("ul", { class: "rows" }, s.errors.map((e) => h("li", {}, e)))));
   if (s.files.length) extra.push(h("div", { class: "panel" }, h("h2", {}, "Files changed"),
     h("ul", { class: "rows" }, s.files.map((f) => h("li", {}, h("code", {}, f))))));
   const raw = (label, text, open) => h("details", { class: "raw", open: open ? "" : null }, h("summary", {}, label), pre(text));
@@ -202,7 +209,7 @@ async function agentView(id, file) {
     h("ul", { class: "rows" }, cmds.map((x) => h("li", {}, chip(x.ok === false ? "failed" : "done"), h("code", {}, x.target),
       x.note ? h("span", { class: "bad small" }, x.note) : null)))));
   return [head, h("div", { class: "grid2" }, timeline, h("div", {}, extra)),
-    raw("Full answer", a.output || (running ? "Still running…" : "(no output)"), !!q()),
+    raw("Full answer", answerText(a, s) || (running ? "Still running…" : "(no output)"), !!q()),
     raw("Full request", a.task || "", false)];
 }
 
@@ -251,7 +258,7 @@ async function gateView(id, file) {
         h("span", { class: "muted" }, [c.exit !== null ? `exit ${c.exit}` : null, c.seconds !== null ? dur(c.seconds) : null,
           ...Object.entries(c.counts).map(([k, v]) => `${v} ${k}`)].filter(Boolean).join(" · "))),
       h("dl", { class: "facts" },
-        h("dt", {}, "Command"), h("dd", {}, h("code", {}, c.command)),
+        h("dt", {}, "Command"), h("dd", { class: "wide" }, h("code", {}, c.command)),
         h("dt", {}, "Tool"), h("dd", {}, c.tool + (c.version ? ` ${c.version}` : " (version not in the log)")),
         h("dt", {}, "Exit code"), h("dd", {}, c.exit !== null ? String(c.exit) : "-"),
         h("dt", {}, "Time"), h("dd", {}, c.seconds !== null ? dur(c.seconds) : "-")),
@@ -334,10 +341,9 @@ async function agentsView() {
   const out = [];
   const top = a.agents.find((x) => x.status === "running") || a.agents[0];
   if (top && /^T\d{3,}$/.test(top.task)) {  // the workflow of the task that is running now (else the newest), diagram first
-    const t = await api("task/" + top.task);
-    const cap = `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`;
-    const box = h("div", {}, FLOW.draw(FLOW.task(t, lastCI.get(top.task) || null), cap, "task:" + top.task));
-    api("ci/" + top.task).then((c) => { lastCI.set(top.task, c); if (c._new && c.runs && c.runs.length) { box.replaceChildren(FLOW.draw(FLOW.task(t, c), cap, "task:" + top.task)); FLOW.settle(box); } }).catch(() => {});
+    const [t, wf] = await Promise.all([api("task/" + top.task), api("workflow/task/" + top.task).catch(() => ({ exists: false }))]);
+    const box = taskFlowBox(t, wf, `Workflow of ${top.task} ${t.row && t.row.title ? "· " + t.row.title : ""}`);
+    api("ci/" + top.task).then(box.update).catch(() => {});
     out.push(box);
   }
   const list = h("ul", { class: "rows" }, rows.length ? rows.slice(0, 30) : empty("No agent runs recorded yet"));
@@ -352,7 +358,10 @@ async function agentsView() {
 
 async function tableView(key, cols) {
   const b = await api("board");
-  const rows = b[key].filter((r) => matches(...r)).map((r) => h("li", {}, h("b", {}, r[0]), r.slice(1, cols).map((c) => h("span", {}, c))));
+  const rows = b[key].filter((r) => matches(...r)).map((r) => {
+    const task = /^O-(T\d{3,})/.exec(r[0]);
+    return h("li", {}, task ? h("a", { href: "#/task/" + task[1] }, r[0]) : h("b", {}, r[0]), r.slice(1, cols).map((c) => h("span", {}, c)));
+  });
   return [h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.length ? rows : empty("Nothing here")))];
 }
 
@@ -383,11 +392,11 @@ async function nodeBody(n) {
     const facts = [`${s.file_count || 0} files changed`, `${s.command_count || 0} commands`,
       s.tests_passed || s.tests_failed ? `tests ${s.tests_passed} passed${s.tests_failed ? `, ${s.tests_failed} failed` : ""}` : null,
       `${s.error_count || 0} errors`, s.seconds ? `took ${dur(s.seconds)}` : null].filter(Boolean).join(" · ");
-    return [h("div", { class: "m-head" }, chip(a.status), h("b", {}, `${m[1]} · ${a.agent}`)),
+    return [h("div", { class: "m-head" }, chip(a.status), verdictChip(s), h("b", {}, `${m[1]} · ${a.agent}`)),
       sec("Input", h("pre", { class: "short" }, lines(a.task, 8) || "-")),
-      sec("Output", h("p", { class: "m-result" + (a.status === "failed" ? " bad" : "") },
+      sec("Output", h("p", { class: "m-result" + (resultBad(a, s) ? " bad" : "") },
         a.status === "running" ? "Still running." : (s.result || "No answer recorded.")), h("p", { class: "muted" }, facts),
-        a.output ? h("pre", { class: "short" }, lines(a.output, 12)) : null)];
+        answerText(a, s) ? h("pre", { class: "short" }, lines(answerText(a, s), 12)) : null)];
   }
   if (n.link && (m = n.link.match(/^#\/task\/([^/]+)\/gate\/(.+)$/))) {
     const g = await api(`gate/${m[1]}/${m[2]}`);
@@ -476,6 +485,25 @@ function overlay(model, t, ci) {
     st[n.id] = before ? (st[before.source] === "running" ? "todo" : st[before.source] || "todo") : "todo";
   }
   return st;
+}
+
+// The diagram of a task, for its own page and the Agents page: the project's workflow when the task has one, else the general one.
+function taskFlow(t, wf, ci, caption) {
+  return wf.exists && wf.model
+    ? FLOW.bpmn(wf.model, { states: overlay(wf.model, t, ci), onNode: (n) => openShape(n, wf.model, t, ci) },
+      caption, "task:" + t.id,
+      h("p", { class: "muted small" }, `Drawing version ${wf.version}${wf.kept ? ", the one this task started with" : ""}`))
+    : FLOW.draw(FLOW.task(t, ci), caption, "task:" + t.id);
+}
+
+// update(ci) redraws with the CI runs once they are known and new
+function taskFlowBox(t, wf, caption) {
+  const box = h("div", {}, taskFlow(t, wf, lastCI.get(t.id) || null, caption));
+  box.update = (c) => {
+    lastCI.set(t.id, c);
+    if (c._new && c.runs && c.runs.length) { box.replaceChildren(taskFlow(t, wf, c, caption)); FLOW.settle(box); }
+  };
+  return box;
 }
 
 async function showOutput(box, d, task, stamp, back) {
@@ -733,7 +761,7 @@ const ROUTES = [
   [/^ci\/run\/(\d+)$/, (m) => ["CI run", ciRunView(m[1])]],
   [/^ci\/job\/(\d+)$/, (m) => ["CI log", ciJobView(m[1])]],
   [/^agents$/, () => ["Agents", agentsView()]],
-  [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
+  [/^approvals$/, () => ["Waiting for the approver", tableView("open", 5)]],
   [/^workflow$/, () => ["Delivery workflow", workflowView(null)]],
   [/^workflow\/template\/(standard|parallel|review-board|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
   [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
@@ -771,6 +799,7 @@ async function render(soft, force) {
     const keep = [...view.querySelectorAll(".board, pre, details")].map((el) => [el.scrollLeft, el.scrollTop, el.open]);
     view.replaceChildren(...[nodes].flat(Infinity).filter(Boolean));
     FLOW.settle(view);  // diagrams take their position in the same frame, so nothing flashes
+    if (!soft) window.scrollTo(0, 0);  // a new page opens at its top (Back and Forward too: the page is built anew)
     if (soft) {
       window.scrollTo(0, y);
       [...view.querySelectorAll(".board, pre, details")].forEach((el, i) => {

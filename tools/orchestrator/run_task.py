@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Orchestrator: one task goes coder -> gates (at most 3 repair rounds) -> reviewer -> sequential merge.
 
-Usage: python tools/orchestrator/run_task.py T001
+Usage: python tools/orchestrator/run_task.py T001            # from the start
+       python tools/orchestrator/run_task.py T001 --resume   # after a crash: keeps finished steps and valid reviews
+Several tasks in order of their dependencies: tools/orchestrator/run_queue.py.
 
 - With a delivery workflow (.claude/delivery/WORKFLOW.bpmn, the version the task started with), the agent steps run
   as drawn: writing agents one after another, or one parallel split where each branch has its own worktree
@@ -17,15 +19,18 @@ Usage: python tools/orchestrator/run_task.py T001
 - Unattended: allowed tools are declared up front with --allowedTools; commands outside the list are refused
   instead of hanging, and refusals are recorded in the evidence.
 - Claude errors (no JSON, is_error, out of turns, out of budget) are recorded; transient errors are retried once,
-  everything else stops and writes OPEN.md.
+  everything else stops and writes OPEN.md. At the usage limit of the account the task waits for the reset
+  (token.wait_for_limit in roles.yaml, on unless false) and goes on.
 
 Try it on a small task first. `claude -p` uses the Claude account signed in on this machine.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import dataclasses
 import datetime as dt
+import hashlib
 import json
 import os
 import pathlib
@@ -45,6 +50,8 @@ except ImportError:  # an older Kit layer without tools/status/live.py
     live = None
 sys.path.insert(0, str(ROOT / "tools/cpk"))
 import reviewers  # noqa: E402  (the extra reviewers of roles.yaml)
+sys.path.insert(0, str(ROOT / "tools/orchestrator"))
+import limits  # noqa: E402
 STATE = ROOT / "tools/orchestrator/state.json"
 SCHEMA = ROOT / "tools/orchestrator/review_schema.json"
 CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
@@ -68,6 +75,9 @@ CODER_TOOLS = [
 REVIEW_TOOLS = ["Read", "Grep", "Glob"]
 REVIEW_DIFF_MAX = 200_000  # max diff characters passed in; longer diffs are cut with a note
 ORCH_GATES = {"GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN"}  # gates the orchestrator handles itself, not in run_gates.sh
+BUSY = 75  # exit code: another run of the orchestrator is at work in this project
+WAIT_FOR_LIMIT = True   # roles.yaml token.wait_for_limit
+LIMIT_WAITS = 50        # waits for one call at most
 MIN_CLAUDE = (2, 1, 295)  # the hooks' onFailure needs this version or newer
 EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
 
@@ -88,14 +98,55 @@ def now():
 LOCK = threading.RLock()  # parallel branches write the same state and log files
 
 
+def read_state() -> dict:
+    return json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"tasks": {}}
+
+
+def _write_state(st: dict) -> None:
+    """In one step, so that a crash in the middle leaves the old file and not half of the new one."""
+    st["updated"] = now()
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, STATE)
+
+
 def update_state(task, **fields):
     with LOCK:
-        st = json.loads(STATE.read_text()) if STATE.exists() else {"tasks": {}}
+        st = read_state()
         st.setdefault("tasks", {}).setdefault(task, {}).update(fields)
-        st["updated"] = now()
-        STATE.write_text(json.dumps(st, indent=2, ensure_ascii=False) + "\n")
-    live_event(task, "state", **{k: v for k, v in fields.items() if k in ("status", "rounds", "review",
-                                                                         "security_review", "blocked_reason", "agent")})
+        _write_state(st)
+    seen = {k: v for k, v in fields.items() if k in ("status", "rounds", "review", "security_review", "blocked_reason", "agent")}
+    if seen:
+        live_event(task, "state", **seen)
+
+
+def update_top(**fields):
+    """Fields of the whole project next to "tasks": the queue, the usage limit. None takes a field away."""
+    with LOCK:
+        st = read_state()
+        st.update(fields)
+        _write_state({k: v for k, v in st.items() if v is not None})
+
+
+@contextlib.contextmanager
+def only_one(name: str):
+    """True for one process at a time in this project, False for the next. The system frees it when the process ends,
+    also after a crash."""
+    f = ROOT / f".cpk-runs/{name}.lock"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "a+", encoding="utf-8") as h:
+        try:
+            if sys.platform.startswith("win"):
+                import msvcrt  # noqa: PLC0415
+                h.seek(0)
+                msvcrt.locking(h.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+                fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
 
 
 def live_event(task, kind, **fields):
@@ -117,8 +168,29 @@ def approver() -> str:
 
 def open_item(task, text, proposal):
     text = " ".join(str(text).split()).replace("|", "/")  # one table row, keeps OPEN.md intact
+    f = ROOT / "OPEN.md"
+    if any(ln.startswith(f"| O-{task} |") and f"| {text} |" in ln and "| waiting for " in ln
+           for ln in (f.read_text(encoding="utf-8").splitlines() if f.exists() else [])):
+        return  # the same point is open already
     with open(ROOT / "OPEN.md", "a", encoding="utf-8") as f:
         f.write(f"| O-{task} | {dt.date.today()} | {text} | {proposal} | waiting for {approver()} |\n")
+
+
+def close_items(task):
+    """The task is merged: what the orchestrator asked about it in OPEN.md is done. Rows of people stay as they are."""
+    f = ROOT / "OPEN.md"
+    if f.exists():
+        text = f.read_text(encoding="utf-8")
+        new = re.sub(rf"(?m)^(\| O-{task} \|.*\| )waiting for [^|]*( \|)[ \t]*$", r"\1done\2", text)
+        if new != text:
+            f.write_text(new, encoding="utf-8")
+
+
+def merged_by_hand(st: dict) -> bool:
+    """A person merged the task that waited for it: its code is in main now."""
+    head = str(st.get("head_sha", ""))
+    return bool(re.fullmatch(r"[0-9a-f]{7,64}", head)) and sh(["git", "merge-base", "--is-ancestor", head, "main"],
+                                                              check=False).returncode == 0
 
 
 def stop(task, text, proposal, status="blocked"):
@@ -141,8 +213,9 @@ def load_roles() -> dict:
 
 
 def apply_limits(roles: dict) -> None:
-    global MAX_TURNS, MAX_BUDGET_USD, TASK_BUDGET_USD, MAX_ROUNDS
+    global MAX_TURNS, MAX_BUDGET_USD, TASK_BUDGET_USD, MAX_ROUNDS, WAIT_FOR_LIMIT
     t = roles.get("token", {})
+    WAIT_FOR_LIMIT = bool(t.get("wait_for_limit", WAIT_FOR_LIMIT))
     MAX_ROUNDS = int(t.get("max_rounds", MAX_ROUNDS))
     MAX_TURNS = int(t.get("max_turns", MAX_TURNS))
     MAX_BUDGET_USD = float(t.get("max_budget_usd", MAX_BUDGET_USD))
@@ -464,6 +537,20 @@ def sec_get(sec: dict, key: str) -> str:
     return next((sec[h] for h in HEADINGS[key] if sec.get(h)), "")
 
 
+def front_matter(text: str) -> tuple[dict, str]:
+    """The fields at the top of a brief, and the rest."""
+    if not text.startswith("---"):
+        return {}, text
+    _, head, body = (text.split("---", 2) + ["", ""])[:3]
+    return dict(re.findall(r"^(\w+):\s*(.+?)\s*(?:#.*)?$", head, re.M)), body
+
+
+def depends_on(front: dict, body: str) -> list[str]:
+    """The tasks that must be merged first: `depends_on:` at the top, or the line "- Depends on: T001, T002"."""
+    line = re.search(r"(?im)^\s*[-*]?\s*(?:Depends on|Phụ thuộc(?: vào)?)\s*:\s*(.+)$", body)
+    return list(dict.fromkeys(re.findall(r"\bT\d{3,}\b", front.get("depends_on", "") + " " + (line[1] if line else ""))))
+
+
 def parse_brief(task) -> Brief:
     """Read a COMPACT_V3 task brief (templates/task-brief.md). A missing required field fails GT-IN."""
     files = list((ROOT / "tasks").glob(f"{task}-*.md"))
@@ -471,7 +558,7 @@ def parse_brief(task) -> Brief:
         raise SystemExit(f"GT-IN: need exactly one file tasks/{task}-*.md, found {len(files)}")
     path = files[0]
     text = path.read_text(encoding="utf-8")
-    front = dict(re.findall(r"^(\w+):\s*(.+?)\s*(?:#.*)?$", text.split("---")[1], re.M)) if text.startswith("---") else {}
+    front, _ = front_matter(text)
     sec = sections(text)
     sub = sections(sec_get(sec, "acceptance"), "###")
     scope = sec_get(sec, "scope")
@@ -549,7 +636,7 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
     try:
         out = json.loads(r.stdout)
         live_agent(task, agent, run_id, "done" if not out.get("is_error") else "failed", prompt,
-                   out.get("result") or "", {"cost_usd": out.get("total_cost_usd")})
+                   out.get("result") or "", run_facts(out))
     except (json.JSONDecodeError, AttributeError):
         live_agent(task, agent, run_id, "failed", prompt, (r.stdout + r.stderr)[-4000:])
     try:
@@ -575,6 +662,21 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
     return res
 
 
+def run_facts(out: dict) -> dict:
+    """What the progress page shows of a run: cost, tokens, time, and the steps from the session's own transcript."""
+    u = out.get("usage") or {}
+    facts = {"cost_usd": out.get("total_cost_usd"), "duration_ms": out.get("duration_ms"),
+             "tokens": sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
+                                                   "output_tokens")) or None}
+    sid = str(out.get("session_id") or "")
+    if live and re.fullmatch(r"[\w-]{8,80}", sid):
+        home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+        f = next(iter((home / "projects").glob(f"*/{sid}.jsonl")), None)
+        if f:
+            facts["steps"] = live.transcript_steps(f)[0]
+    return facts
+
+
 def live_agent(task, agent, run_id, status, prompt, output="", extra=None):
     try:
         if live and task:
@@ -588,10 +690,37 @@ def live_agent(task, agent, run_id, status, prompt, output="", extra=None):
         pass
 
 
+def wait_for_limit(task: str, until: float) -> None:
+    """Sleep until the account's usage limit ends. By the clock, so a laptop that slept meanwhile does not wait longer."""
+    at = dt.datetime.fromtimestamp(until).astimezone().isoformat(timespec="minutes")
+    print(f"{task}: the usage limit of the Claude account is reached; goes on at {at}", flush=True)
+    update_top(limit_until=at)
+    live_event(task, "limit", until=at)
+    try:
+        while time.time() < until:
+            time.sleep(min(30, max(0.1, until - time.time())))
+    finally:
+        update_top(limit_until=None)
+
+
 def call_with_retry(*args, **kw) -> Result:
-    res = call_claude(*args, **kw)
-    if not res.ok and res.transient:
-        time.sleep(TRANSIENT_RETRY_WAIT)
+    """One call; an error that may pass is tried once more. At the usage limit it waits for the reset, as often as needed."""
+    task, retried, res = os.environ.get("CPK_TASK", ""), False, call_claude(*args, **kw)
+    for _ in range(LIMIT_WAITS):
+        if res.ok:
+            break
+        until = limits.reset_time(res.error, time.time())
+        if until and WAIT_FOR_LIMIT:
+            if res.cost:  # what it did before the limit was paid for
+                log_run(task, kw["agent"], res, "usage_limit")
+            wait_for_limit(task, until)
+            if res.session_id and res.usage.get("output_tokens") and kw.get("mode") != "dontAsk":
+                kw["resume"] = res.session_id  # a writing agent goes on in its session; a review starts anew
+        elif res.transient and not until and not retried:
+            retried = True
+            time.sleep(TRANSIENT_RETRY_WAIT)
+        else:
+            break
         res = call_claude(*args, **kw)
     return res
 
@@ -690,8 +819,28 @@ def declared_reviewers(wt, roles: dict) -> tuple[list[str], list[str]]:
     return called, skipped
 
 
-def run_review(task: str, wt, who: str, prompt: str, out: str, field: str, label: str, **extra) -> None:
-    """One read-only review session. Its answer goes to evidence/<task>/<out>; anything but PASS stops the task."""
+def review_key(wt, prompt: str) -> str:
+    """Marks what a review was about: the request and the change itself. A rebase keeps it when the change stays the same."""
+    diff = sh(["git", "diff", "--no-renames", "--binary", "main...HEAD", "--", ".", ":(exclude)evidence"], cwd=wt).stdout
+    diff = "\n".join("@@" if ln.startswith("@@ ") else ln for ln in diff.splitlines() if not ln.startswith("index "))
+    return hashlib.sha256((prompt + "\0" + diff).encode()).hexdigest()
+
+
+def run_review(task: str, wt, who: str, prompt: str, out: str, field: str, label: str, keep: bool = False, **extra) -> None:
+    """One read-only review session. Its answer goes to evidence/<task>/<out>; anything but PASS stops the task.
+    keep (--resume): a PASS of the same reviewer for the same change and the same request is not paid for twice."""
+    key = review_key(wt, prompt)
+    if keep:
+        try:
+            old = json.loads((ROOT / f"evidence/{task}/{out}").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        if old.get("verdict") == "PASS" and old.get("reviewer") == who and old.get("review_key") == key:
+            old["reviewed_sha"] = code_sha(wt)
+            (ROOT / f"evidence/{task}/{out}").write_text(json.dumps(old, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            update_state(task, **{field: "PASS"})
+            live_event(task, "review_kept", agent=who)
+            return
     check_budget(task)
     res = call_with_retry(prompt, wt, agent=who, allowed=REVIEW_TOOLS, disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk",
                           schema=SCHEMA.read_text(), stdin=review_input(task, wt))
@@ -700,7 +849,7 @@ def run_review(task: str, wt, who: str, prompt: str, out: str, field: str, label
     log_run(task, who, res, review["verdict"].lower() if review else "review_error")
     record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
     # A review is valid only for this commit; changed code makes it STALE.
-    record.update(reviewed_sha=code_sha(wt), reviewer=who, **extra)
+    record.update(reviewed_sha=code_sha(wt), reviewer=who, review_key=key, **extra)
     path = f"evidence/{task}/{out}"
     (ROOT / path).write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     update_state(task, **{field: review["verdict"] if review else "error"})
@@ -882,7 +1031,18 @@ def task_workflow(task: str) -> dict | None:
     return delivery_flow.plan(kept, ROOT)
 
 
-def main(task):
+def take_up(task: str, wt) -> None:
+    """Before a resumed task goes on: end a rebase that was cut off, commit gate logs, move onto today's main."""
+    sh(["git", "rebase", "--abort"], cwd=wt, check=False)
+    sh(["git", "add", f"evidence/{task}"], cwd=wt, check=False)
+    sh(["git", "commit", "-m", f"{task}: gate evidence", "--", f"evidence/{task}"], cwd=wt, check=False)
+    if not uncommitted(wt) and sh(["git", "rebase", "main"], cwd=wt, check=False).returncode != 0:
+        sh(["git", "rebase", "--abort"], cwd=wt, check=False)
+        stop(task, "Rebase onto main has conflicts", "Resolve the conflicts and run again")
+
+
+def main(task, resume=False):
+    """resume: the steps that finished are not run again, and reviews that still fit the change are kept."""
     os.environ["CPK_TASK"] = task  # agents and hooks log this task's progress (tools/status/live.py)
     b = parse_brief(task)
     wrong = reviewers.problems(load_roles())
@@ -905,10 +1065,20 @@ def main(task):
     wt = worktree_path(task)
     if not wt.exists():
         sh(["git", "worktree", "add", str(wt), "-b", f"task/{task}", "main"])
-    update_state(task, status="doing", branch=f"task/{task}", worktree=str(wt))
+        resume = False  # nothing there to go on with
+    before = read_state().get("tasks", {}).get(task, {}) if resume else {}
+    done: dict[str, str] = dict(before.get("steps_done", {}))  # build step -> claude session
+    update_state(task, status="doing", branch=f"task/{task}", worktree=str(wt), blocked_reason="", steps_done=done)
+
+    update_top(limit_until=None)
+    if live:
+        live.end_cut_off(ROOT, task)
 
     roles = load_roles()
     apply_limits(roles)
+    if resume:
+        live_event(task, "resumed", steps=", ".join(done) or "none finished")
+        take_up(task, wt)
     setup_worktree(wt, roles)
     owner, _ = pick_agent(b.owner, roles)
     plan = flow_steps(flow, owner)
@@ -916,20 +1086,36 @@ def main(task):
                ([item] if item["kind"] == "agent" else [a for br in item["branches"] for a in br])]
     update_state(task, agent=", ".join(dict.fromkeys(w["role"] for w in writers)))
     step = lambda d: Step(d["id"], d["role"], d.get("label", ""), tuple(d.get("scope") or ()))  # noqa: E731
-    sessions: dict[str, str] = {}  # step id -> claude session, for a repair in the same session
+    sessions: dict[str, str] = {k: v for k, v in done.items() if v}  # step id -> claude session, for a repair in it
     log_tail = ""
-    for rnd in range(1, MAX_ROUNDS + 1):
+
+    def finished(*ids):
+        done.update({i: sessions.get(i) or "" for i in ids})
+        update_state(task, steps_done=done)
+
+    if before.get("status") == "waiting_human":  # it was through already, perhaps with a Kit that kept no steps
+        done.update({w["id"]: done.get(w["id"], "") for w in writers})
+    built = bool(done) and all(w["id"] in done for w in writers)
+    first = min(max(1, int(before.get("rounds") or 1)), MAX_ROUNDS) if built else 1
+    for rnd in range(first, MAX_ROUNDS + 1):
         runs: list = []  # (role, result) of this round, logged with the gate outcome (the agent audit reads it)
-        if rnd == 1:  # the agent steps as drawn: one after another, or split into parallel branches and joined
+        if rnd == first and built:
+            pass  # resumed after the last agent: its work is in the worktree, the gates look at it now
+        elif rnd == 1:  # the agent steps as drawn: one after another, or split into parallel branches and joined
             for item in plan["build"]:
+                ids = [item["id"]] if item["kind"] == "agent" else [a["id"] for br in item["branches"] for a in br]
+                if all(i in done for i in ids):
+                    continue
                 if item["kind"] == "agent":
                     st = step(item)
                     res, sessions[st.id], note = run_agent(task, wt, st, roles, part_prompt(common, st), rnd=rnd)
                     if res.ok:
                         runs.append((st.role, res))
+                        finished(st.id)
                     log_tail = note or log_tail
                 else:
                     run_parallel(task, wt, [[step(a) for a in br] for br in item["branches"]], roles, common, runs=runs)
+                    finished(*ids)
         else:  # a failed gate goes back to the agent the drawing names (the first writer without a drawing)
             bad = failed_gates(log_tail)
             target = next((plan["repair"][g] for g in bad if g in plan["repair"]), None) or writers[0]
@@ -985,23 +1171,27 @@ def main(task):
         prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common) + reviewers.focus_text(roles, who)
         if drawn.get(who):
             prompt += f"\n\nYour part of this task, as the delivery workflow draws it: {drawn[who]}."
-        run_review(task, wt, who, prompt, f"review{'' if k == 0 else '-' + who}.json", "review", "Review")
+        run_review(task, wt, who, prompt, f"review{'' if k == 0 else '-' + who}.json", "review", "Review",
+                   keep=resume)
 
     # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).
     sec_agent = roles.get("security_review", {}).get("agent", "security-reviewer")
     hits = sensitive_changes(wt, roles) if "security" in roles.get("packs", []) else []
     if hits and roles.get("security_review", {}).get("enabled", True) and sec_agent not in todo:
         prompt = fill("security-reviewer", evidence_dir=f"evidence/{task}/", sensitive_files=", ".join(hits[:20]), **common)
-        run_review(task, wt, sec_agent, prompt, "security-review.json", "security_review", "Security review", files=hits)
+        run_review(task, wt, sec_agent, prompt, "security-review.json", "security_review", "Security review",
+                   keep=resume, files=hits)
 
-    # Sequential merge: rebase onto the latest main, run all gates, then fast-forward.
+    # Sequential merge: rebase onto the latest main, run all gates, then fast-forward. When main has not moved, the
+    # gates have just passed for this very commit: they are not run a second time.
+    head = sh(["git", "rev-parse", "HEAD"], cwd=wt).stdout
     if sh(["git", "rebase", "main"], cwd=wt, check=False).returncode != 0:
         sh(["git", "rebase", "--abort"], cwd=wt, check=False)
         stop(task, "Rebase onto main has conflicts", "Resolve the conflicts and run again")
     update_state(task, head_sha=code_sha(wt))  # the rebase changes commits: the old review becomes STALE, gates run again
     guard_protected(task, wt, "Branch after rebase", record=False)
-    passed, _ = run_gates(task, wt, require=b.gates)
-    if not passed:
+    moved = sh(["git", "rev-parse", "HEAD"], cwd=wt).stdout != head
+    if (moved or required_gates_passed(task, wt, b.gates)) and not run_gates(task, wt, require=b.gates)[0]:
         stop(task, "Gates failed after rebasing onto main", f"See evidence/{task}/")
     missing = required_gates_passed(task, wt, b.gates)
     if missing:
@@ -1011,10 +1201,16 @@ def main(task):
              f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only task/{task}", status="waiting_human")
     sh(["git", "merge", "--ff-only", f"task/{task}"])
     update_state(task, status="merged", merged_at=now())
+    close_items(task)
     print(f"{task}: merged into main")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python tools/orchestrator/run_task.py T###")
-    main(sys.argv[1])
+    words = [x for x in sys.argv[1:] if x != "--resume"]
+    if len(words) != 1:
+        raise SystemExit("Usage: python tools/orchestrator/run_task.py T### [--resume]")
+    with only_one("task") as free:
+        if not free:
+            print("Another task runs in this project; the orchestrator runs one at a time.", file=sys.stderr)
+            sys.exit(BUSY)
+        main(words[0], resume="--resume" in sys.argv[1:])

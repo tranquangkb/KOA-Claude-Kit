@@ -87,7 +87,8 @@ COPY = {
         ".claude/workflows/fix-failing-tests.js",
         "templates/prompts/coder.md", "templates/prompts/repair.md", "templates/prompts/reviewer.md",
         "templates/prompts/security-reviewer.md",
-        "tools/orchestrator/run_task.py", "tools/orchestrator/review_schema.json",
+        "tools/orchestrator/run_task.py", "tools/orchestrator/run_queue.py", "tools/orchestrator/limits.py",
+        "tools/orchestrator/review_schema.json",
         "tools/orchestrator/README.md", ".github/workflows/claude.yml", ".github/dependabot.yml",
     ],
 }
@@ -661,7 +662,8 @@ ROLES_HEADER = """# Project layer: the source of truth for tech stacks, quality 
 #   no "when" = every task. keep_model = true keeps its model when a model profile is applied.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
-#   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
+#   queue_budget_usd per run of run_queue.py (default 20); wait_for_limit: false = stop at the account's usage limit
+#   instead of waiting for its reset. audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
 # sandbox: enabled = Claude Code sandbox for the orchestrator's unattended runs (macOS, Linux, WSL2):
 #   Bash writes only to the role's folders, network only to allowed_domains (package registries). Windows: use WSL2.
 # security_review: the orchestrator calls security-reviewer when changed files match triggers (security pack on).

@@ -50,3 +50,4 @@ contract: COMPACT_V3 # the 7 required fields of KOA's prompt contract
 - Who decides: <the approver, or an existing decision D###>
 - Rollback: <revert the branch, where the old version is kept>
 - Unknowns: <open questions; move to OPEN.md if the approver must decide>
+- Depends on: <ids of the tasks that must be merged first, or nothing>

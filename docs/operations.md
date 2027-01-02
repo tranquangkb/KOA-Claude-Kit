@@ -73,11 +73,35 @@ python3 tools/orchestrator/run_task.py T004
 The orchestrator creates worktree `../wt-T004` on branch `task/T004`, calls the `owner` role's agent with `claude -p`
 (sandbox per role when on), runs the gates, sends the log back to the same session on failure (at most `max_rounds`,
 default 3), calls the read-only reviewer, the security-reviewer when sensitive files changed, rebases onto `main`, runs
-all gates again and fast-forwards. A stop at any step writes one row to `OPEN.md` with the evidence path.
+all gates again when `main` had moved, and fast-forwards. A stop at any step writes one row to `OPEN.md` with the evidence path.
 When `../wt-T004` belongs to another project, the worktree is `../<this folder>-wt-T004`.
 
 Try the flow without spending: `CLAUDE_BIN=/path/to/fake-claude python3 tools/orchestrator/run_task.py T004` (a script
 that prints JSON like `claude -p --output-format json`). Details: `tools/orchestrator/README.md`.
+
+**After a crash or a reboot:** `run_task.py T004 --resume` keeps the agent steps that finished and every review that
+still fits the change. Without `--resume` the task starts again in the same worktree.
+
+**At the usage limit of your Claude account** the task waits for the reset and goes on by itself; the progress page and
+the terminal name the time. `"wait_for_limit": false` under `token` in roles.yaml stops the task instead.
+
+### 4. Run several tasks
+
+```bash
+python3 tools/orchestrator/run_queue.py run
+```
+
+The queue takes the approved tasks one at a time, each after the tasks that its line `Depends on:` names are merged.
+Every task goes through the same gates, reviews and approvals; the queue adds no right to merge.
+
+- A task that waits for the approver stays waiting and the others go on. After your merge (`git merge --ff-only
+  task/T004`) the tasks behind it can run: start the queue again, or start it with `--wait` and it goes on by itself.
+  When `main` has moved meanwhile, the queue rebases the waiting task and runs its gates again, so that you can merge it.
+- A blocked task is not tried again. The queue ends after two of them (`--max-blocked`), or when the run has cost 20 USD
+  (`--budget`, `token.queue_budget_usd`); a task that is running is finished first.
+- After a crash or a reboot run the same command: it goes on where it stopped.
+- `run_queue.py status` lists what each task waits for; `run_queue.py stop` ends after the task that runs now;
+  `--only T001,T004` limits the run to these tasks.
 
 ### Delivery workflow (BPMN)
 

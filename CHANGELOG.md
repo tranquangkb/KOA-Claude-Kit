@@ -7,6 +7,11 @@ version a project records when it installs or upgrades the Kit.
 ## [Unreleased]
 
 ### Added
+- `tools/orchestrator/run_queue.py`: runs the approved tasks one after another, each after the tasks it depends on, with a
+  budget for the run. It goes on after a crash or a reboot, and after a person's merge; a waiting task is rebased when
+  `main` moved and keeps its reviews when the change is the same.
+- `run_task.py --resume` keeps finished agent steps and valid reviews. At the usage limit of the Claude account a task
+  waits for the reset and goes on (`token.wait_for_limit`); before, it was blocked after one more try.
 - Example `examples/03-four-reviewers`: reviewers for tests, architecture, security and data isolation as configuration
   only (roles, checklists, a script that merges them into a project) and their workflow in BPMN.
 - Delivery workflow template `review-board`: coder, tester, gates, the general reviewer and every reviewer the project
@@ -107,6 +112,8 @@ version a project records when it installs or upgrades the Kit.
   that writes to the repo and uses the owner's Claude plan.
 
 ### Changed
+- The gates do not run a second time before the merge when `main` has not moved: they have just passed for that commit.
+- One orchestrator run at a time in a project; a second one is refused.
 - `gates/koa-gate-map.yaml`: the module names K00-K14 are the package's (for example K08 is Review and Assurance, not
   planning), taken from KOA-M365-Agent's spec, which is checked against the package core; the package file name and
   the unverified hash are removed. KOA's version is 0.7.0, as in KOA-M365-Agent (`KOA_VERSION` in `koa.py`).
@@ -121,6 +128,11 @@ version a project records when it installs or upgrades the Kit.
 ### Fixed
 - GT-SEC fails when the git history is not complete (shallow clone, damaged objects); before, gitleaks scanned only
   what it could read and passed (`need_history` in `gates/run_gates.sh`).
+- The progress page shows the gate results, logs and diagram of a task that still runs in its worktree (it read the main
+  checkout only). Reviewer answers show as a verdict and reasons, history lines are plain sentences, a task merged by hand
+  shows as merged, and a task that waits for the approver is amber, not red. On a phone the page no longer grows wider than
+  the screen, the search is an icon, and a long diagram scrolls in its frame with fixed lane names and a "Whole diagram" button.
+  The board shows what the queue does, what each task waits for, and until when the usage limit lasts.
 - Running a task on a project that had code before the Kit, found by running one whole task on a real project:
   - GT-CLEAN and GT-SEC fail only on what the branch adds (`project.known_findings`, `tools/cpk/known.py`); before, old
     findings failed every task.
