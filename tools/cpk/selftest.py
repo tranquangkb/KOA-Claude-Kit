@@ -1106,6 +1106,7 @@ def existing_project(tmp: pathlib.Path, rt) -> None:
             s = rt.role_settings(mine, {**roles, "sandbox": {"enabled": True}}, "backend-python", "T91")
             fs = s["sandbox"]["filesystem"]
             ok(str(mine / ".venv") in fs["allowRead"] and str(mine / ".venv") in fs["denyWrite"] and s["env"]["UV_NO_SYNC"] == "1"
+               and {s["env"][k].rsplit("/", 1)[0] for k in ("RUFF_CACHE_DIR", "MYPY_CACHE_DIR")} == {str(repo / ".cpk-runs/T91/cache")}
                and s["env"]["UV_CACHE_DIR"].startswith(str(repo / ".cpk-runs/T91/cache")) and str(mine / "node_modules") not in fs["allowWrite"]
                and str(mine / "node_modules/.vite-temp") in fs["allowWrite"] and str(repo / ".cpk-runs/T91/cache") in fs["allowWrite"],
                "in the sandbox the tools can read the installed packages, not change them, and write to a cache of this task")

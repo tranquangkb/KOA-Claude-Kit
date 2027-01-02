@@ -218,7 +218,8 @@ SENSITIVE_DEFAULT = ["**/auth/**", "**/*auth*", "**/*login*", "**/*session*", "*
 INSTALLED = (".venv", "venv", "node_modules")  # packages
 BUILT = ("dist", "build", "target", "coverage", ".next", ".terraform")  # what builds and tests write
 SCRATCH = (".vite", ".vite-temp", ".vitest-cache", ".cache")  # where web tools write inside node_modules
-CACHES = {"UV_CACHE_DIR": "uv", "PIP_CACHE_DIR": "pip", "npm_config_cache": "npm", "GOCACHE": "go-build"}
+CACHES = {"UV_CACHE_DIR": "uv", "PIP_CACHE_DIR": "pip", "npm_config_cache": "npm", "GOCACHE": "go-build",
+          "RUFF_CACHE_DIR": "ruff", "MYPY_CACHE_DIR": "mypy"}  # in the worktree an earlier run may have left these read-only
 
 
 def role_settings(wt, roles: dict, agent: str, task: str) -> dict | None:
