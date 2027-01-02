@@ -161,7 +161,7 @@ def programs(cmd: str) -> list[str]:
     out = []
     for part in re.split(r"&&|\|\||;|\bthen\b|\belse\b", cmd):
         part = part.strip().lstrip("!").strip()
-        if not part or re.match(r"^(for_stack|need|need_py|if|fi|elif)\b", part):
+        if not part or re.match(r"^(for_stack|need|need_py|need_history|if|fi|elif)\b", part):
             continue
         words = [w.strip('"') for w in part.split()]
         if re.search(r"(python3?|\$\{PYTHON[^}]*\}|py|npx|uvx?|poetry|pnpm|npm|yarn|bash|sh)$", words[0]):

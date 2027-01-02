@@ -50,6 +50,7 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 | `start` báo có tài liệu không chuyển được | cài bộ chuyển mà nó in ra (`markitdown[...]`), hoặc đổi sang PDF/Markdown trước |
 | Mục tri thức thành unsourced | không tìm thấy câu trích trong nguồn (thường là PDF scan): thử `build_kb.py --engine docling`, rồi `koa.py extract` và `write` |
 | GT-KB trượt: nguồn của mục đã duyệt bị đổi | nếu câu trích còn đó, chạy lại `koa.py approve <MÃ> --by <tên>`; nếu không, `extract` và `write` rồi duyệt candidate mới |
+| GT-SEC báo lịch sử git chưa đầy đủ | lấy đủ lịch sử: `git fetch --unshallow` (trong GitHub Actions dùng `fetch-depth: 0`); nếu bản clone bị hỏng thì clone lại |
 | Gate `NOT_RUN` | cài công cụ ([công cụ gate](cai-dat.md#công-cụ-gate-theo-stack-và-gói)); gate bắt buộc thì task trượt tới khi cài |
 | Gate `STALE` | code đổi sau khi gate hoặc review chạy: chạy lại gate, hoặc chạy lại orchestrator cho task |
 | Hook chặn khi sửa file | file thuộc vùng cấm hoặc ngoài phạm vi của vai: đổi `write` trong roles.yaml rồi `apply`, hoặc chia task |

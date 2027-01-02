@@ -51,6 +51,7 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
 | Knowledge items end up unsourced | the quote was not found in the source (often a scanned PDF): try `build_kb.py --engine docling`, then `koa.py extract` and `write` |
 | GT-KB fails: approved item's source changed | if the quote is still there, `koa.py approve <ID> --by <name>` again; otherwise `extract` and `write`, then approve the new candidate |
 | Gate `NOT_RUN` | install the tool ([gate tools](install.md#gate-tools-per-stack-and-pack)); a required gate fails the task until then |
+| GT-SEC says the git history is not complete | fetch it all: `git fetch --unshallow` (in GitHub Actions `fetch-depth: 0`); for a damaged clone, clone again |
 | Gate `STALE` | the code changed after the gate or review ran: run the gates again, or rerun the orchestrator for the task |
 | The hook blocks an edit | the file is protected or outside the role's scope: change `write` in roles.yaml and `apply`, or split the task |
 | An unattended run stops at once about the sandbox | Linux, WSL2: `sudo apt install bubblewrap socat`; Ubuntu 24.04 may need an AppArmor profile (Claude Code's sandbox page); plain Windows: run in WSL2, or set `sandbox.enabled` to `false` (losing that layer) |
