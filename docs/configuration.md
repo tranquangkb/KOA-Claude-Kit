@@ -27,7 +27,7 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 | `project` | name, type, measure command, `lang` (language for people) |
 | `stack` | stacks, root folder, file globs, commands for GT-BUILD, GT-CLEAN, coverage |
 | `packs` | packs turned on |
-| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `review` ([Add a reviewer](#add-a-reviewer)) |
+| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `job` (instructions of a writing role), `review` ([Add a reviewer](#add-a-reviewer)) |
 | `token` | token and cost caps ([Tokens and cost](operations.md#tokens-and-cost)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |
@@ -50,6 +50,8 @@ Every task gets the general `reviewer`, and sensitive files call `security-revie
 ```
 
 - `focus` (required): what it checks first. It is added to the agent file and to the review prompt.
+- **With a delivery workflow, also draw it**: the drawing decides who reviews, and a reviewer that is only in
+  `roles.yaml` does not run (`apply` warns). `delivery_flow.py show-template review-board` draws them all.
 - `when`: file patterns; the orchestrator calls it only when a changed file matches one. Leave it out to review every
   task. A reviewer that was not called is named in the output and in `state.json` (`reviewers_not_called`).
 - `model`: each reviewer has its own. `keep_model` keeps it when a [model profile](operations.md#model-per-role) is applied;
@@ -58,6 +60,7 @@ Every task gets the general `reviewer`, and sensitive files call `security-revie
 - Reviewers run one after another in read-only sessions; the first FAIL stops the task, so the ones after it do not
   run. Answers: `evidence/<task>/review.json` (the first) and `review-<role>.json`. Each one costs about as much as
   the general review, so use `when`.
+- [examples/03-four-reviewers](../examples/03-four-reviewers/README.md) adds four such reviewers with checklists, ready to adapt.
 - A wrong setting (a misspelt key, `when` that is not a list, a role that is not `read_only`) makes `apply` refuse and
   the orchestrator stop before any agent runs.
 

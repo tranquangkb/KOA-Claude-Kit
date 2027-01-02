@@ -1,0 +1,46 @@
+{
+  "security_review": {"enabled": false},
+  "agents": [
+    {
+      "name": "reviewer",
+      "model": "sonnet",
+      "keep_model": true,
+      "review": {
+        "focus": "Tests. Read .claude/review/common.md and .claude/review/tests.md first and go through every item."
+      }
+    },
+    {
+      "name": "architecture-reviewer",
+      "description": "Architecture review of a task's changes: layers, interfaces, transactions, migrations; read-only.",
+      "read_only": true,
+      "model": "opus",
+      "effort": "high",
+      "max_turns": 20,
+      "review": {
+        "focus": "Architecture. Read .claude/review/common.md and .claude/review/architecture.md first and go through every item."
+      }
+    },
+    {
+      "name": "app-security-reviewer",
+      "description": "Security review of a task's changes, on every task; read-only.",
+      "read_only": true,
+      "model": "opus",
+      "effort": "high",
+      "max_turns": 20,
+      "review": {
+        "focus": "Security. Read .claude/review/common.md, .claude/review/security.md and .claude/rules/kit/pack-security.md first and go through every item."
+      }
+    },
+    {
+      "name": "isolation-reviewer",
+      "description": "Data isolation and privacy review of a task's changes; read-only.",
+      "read_only": true,
+      "model": "opus",
+      "effort": "high",
+      "max_turns": 20,
+      "review": {
+        "focus": "Data isolation and privacy. Read .claude/review/common.md and .claude/review/isolation.md first and go through every item."
+      }
+    }
+  ]
+}

@@ -347,8 +347,25 @@ def required_gates_passed(task: str, wt, gates: str) -> list[str]:
     return bad
 
 
+# What the coverage gate leaves behind (pytest-cov, go, jest). Exact names, so no source folder is hidden.
+GATE_LEFTOVERS = (".coverage", ".coverage.*", "coverage.out", "**/coverage/lcov-report/", "**/coverage/lcov.info",
+                  "**/coverage/clover.xml", "**/coverage/coverage-final.json")
+
+
+def ignore_leftovers(wt) -> None:
+    """Keep them out of every task branch, also when the project's .gitignore does not name them: an agent would commit
+    them, or the task would stop on a worktree that is not clean. Written to this clone's info/exclude, no project file."""
+    f = pathlib.Path(wt, sh(["git", "rev-parse", "--git-path", "info/exclude"], cwd=wt).stdout.strip())
+    have = f.read_text(encoding="utf-8") if f.is_file() else ""
+    new = [p for p in GATE_LEFTOVERS if p not in have.splitlines()]
+    if new:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(have + ("" if not have or have.endswith("\n") else "\n") + "\n".join(new) + "\n", encoding="utf-8")
+
+
 def setup_worktree(wt, roles: dict) -> None:
     """Run the stack's setup command in a new worktree (e.g. npm ci), because a worktree has no node_modules."""
+    ignore_leftovers(wt)
     for st in roles.get("stack", []):
         cmd = st.get("worktree_setup")
         if cmd:
@@ -893,28 +910,37 @@ def main(task):
     if uncommitted(wt):
         stop(task, "The worktree has uncommitted changes after the gates", "Check the worktree, commit or discard the changes")
 
-    # Reviews: each read-only step the workflow draws (the reviewer when there is no workflow), then the reviewers
-    # declared in roles.yaml that this change calls. A workflow with no review step still gets the reviewer when the
-    # brief requires GT-REVIEW.
-    drawn = [r["role"] for r in plan.get("review", [])]
-    if not drawn and "GT-REVIEW" in [g.strip() for g in b.gates.split(",")]:
-        drawn = ["reviewer"]
+    # Reviews: with a workflow, the read-only steps it draws and no others; without one, the reviewer and then the
+    # reviewers declared in roles.yaml. A reviewer with review.when is called only for its files. With nobody left to
+    # review, the reviewer still runs when the brief requires GT-REVIEW.
+    drawn = {r["role"]: r.get("label", "") for r in plan.get("review", [])}
     called, skipped = declared_reviewers(wt, roles)
-    todo = list(dict.fromkeys(drawn + called))
-    skipped = [n for n in skipped if n not in todo]
-    update_state(task, reviewers=todo, reviewers_not_called=skipped)
+    left_out = []
+    if plan["drawn"]:
+        left_out = [n for n in called + skipped if n not in drawn]
+        skipped = [n for n in skipped if n in drawn]
+        todo = [n for n in drawn if n not in skipped]
+    else:
+        todo = list(dict.fromkeys([*drawn, *called]))
+    if not todo and "GT-REVIEW" in [g.strip() for g in b.gates.split(",")]:
+        todo = ["reviewer"]
+    update_state(task, reviewers=todo, reviewers_not_called=skipped, reviewers_not_drawn=left_out)
+    if left_out:
+        print(f"{task}: not run, the delivery workflow does not draw them: {', '.join(left_out)}")
     if skipped:
         print(f"{task}: not called, no changed file matches review.when: {', '.join(skipped)}")
     if not todo:
         live_event(task, "review", note="the delivery workflow draws no review step")
     for k, who in enumerate(todo):
         prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common) + reviewers.focus_text(roles, who)
+        if drawn.get(who):
+            prompt += f"\n\nYour part of this task, as the delivery workflow draws it: {drawn[who]}."
         run_review(task, wt, who, prompt, f"review{'' if k == 0 else '-' + who}.json", "review", "Review")
 
     # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).
     sec_agent = roles.get("security_review", {}).get("agent", "security-reviewer")
     hits = sensitive_changes(wt, roles) if "security" in roles.get("packs", []) else []
-    if hits and roles.get("security_review", {}).get("enabled", True):
+    if hits and roles.get("security_review", {}).get("enabled", True) and sec_agent not in todo:
         prompt = fill("security-reviewer", evidence_dir=f"evidence/{task}/", sensitive_files=", ".join(hits[:20]), **common)
         run_review(task, wt, sec_agent, prompt, "security-review.json", "security_review", "Security review", files=hits)
 

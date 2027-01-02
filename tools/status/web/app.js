@@ -562,8 +562,11 @@ function runsPanel(plan, est) {
   }
   if ((st.gates || []).length) items.push(h("li", {}, h("b", {}, "Gates "), st.gates.join(", "), ". A failed gate goes back to ",
     [...new Set(Object.values(st.repair || {}).map((a) => a.role))].join(", ") || "the first agent", ", at most 3 rounds."));
-  items.push(h("li", {}, h("b", {}, "Review "), (st.review || []).length ? st.review.map((a) => a.role).join(", ")
+  items.push(h("li", {}, h("b", {}, "Review "), (st.review || []).length ? st.review.map((a) => a.role + (a.when ? ` (only for ${a.when.join(", ")})` : "")).join(", ")
     : "none drawn (the reviewer still runs when the brief requires GT-REVIEW)"));
+  if (st.security) items.push(h("li", {}, h("b", {}, "Security review "), `${st.security}, when a sensitive file changed (security_review in roles.yaml; not drawn).`));
+  if ((st.not_drawn || []).length) items.push(h("li", {}, h("b", {}, "Will not run "),
+    `${st.not_drawn.join(", ")}: a reviewer in roles.yaml that this drawing leaves out.`));
   if ((st.ci || []).length) items.push(h("li", {}, h("b", {}, "CI "), "runs on GitHub when the branch is pushed; the orchestrator does not wait for it."));
   if ((st.approvals || []).length) items.push(h("li", {}, h("b", {}, "Approval "), `${st.approvals.join(", ")}: the task waits before the merge.`));
   const cost = !est ? null : est.runs
@@ -597,14 +600,19 @@ async function workflowView(name) {
   const result = h("div", {});
   const showCheck = (r, fileName) => {
     const marks = new Set(r.problems.map((p) => p.element).filter(Boolean));
-    result.replaceChildren(
+    result.replaceChildren(...[
       h("div", { class: "panel" }, h("h2", {}, r.problems.length ? `${fileName}: ${r.problems.length} problem(s)` : `${fileName}: no problem`),
         r.problems.length ? h("ul", { class: "rows problems" }, r.problems.map((p) => h("li", {}, p.text)))
           : [h("p", {}, `Version ${r.version}. The approver makes it the workflow for new tasks with:`),
             h("code", { class: "cmd" }, `python3 tools/delivery/delivery_flow.py import ${fileName} --by "<your name>"`),
             h("p", { class: "muted" }, "Claude cannot run this: the hook blocks it. Tasks already running keep their version.")]),
+      (r.undescribed || []).length ? h("div", { class: "panel" }, h("h2", {}, "New roles to describe"),
+        h("ul", { class: "rows" }, r.undescribed.map((x) => h("li", {}, h("b", {}, x.role), h("span", {}, x.steps.join("; ")),
+          h("span", { class: "muted" }, x.reads === null ? "used before and after the gates: draw two names" : x.reads ? "after the gates: it only reads" : "before the gates: it writes files")))),
+        h("p", {}, "Say what each one does, or type ? there and write a few notes for AI to draft it:"),
+        h("code", { class: "cmd" }, `python3 tools/delivery/describe.py ${fileName}`)) : null,
       r.model ? FLOW.bpmn(r.model, { base: "plain", marks, onNode: (n) => FLOW.open({ label: n.name, title: n.name }) }, `Checked: ${fileName}`, "wf:check") : null,
-      r.plan ? runsPanel(r.plan, r.estimate) : null);
+      r.plan ? runsPanel(r.plan, r.estimate) : null].filter(Boolean));  // replaceChildren would print "null"
     FLOW.settle(result);
   };
   const file = h("input", { type: "file", id: "wf-file", accept: ".bpmn,.xml", onchange: async (e) => {
@@ -720,7 +728,7 @@ const ROUTES = [
   [/^agents$/, () => ["Agents", agentsView()]],
   [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
   [/^workflow$/, () => ["Delivery workflow", workflowView(null)]],
-  [/^workflow\/template\/(standard|parallel|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
+  [/^workflow\/template\/(standard|parallel|review-board|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
   [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
 ];
 

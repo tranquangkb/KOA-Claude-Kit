@@ -27,7 +27,7 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `project` | tên, loại, lệnh đo, `lang` (ngôn ngữ viết cho người) |
 | `stack` | stack, thư mục gốc, mẫu file, lệnh cho GT-BUILD, GT-CLEAN, độ phủ |
 | `packs` | gói đang bật |
-| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `review` ([Thêm reviewer](#thêm-reviewer)) |
+| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `job` (hướng dẫn cho vai ghi file), `review` ([Thêm reviewer](#thêm-reviewer)) |
 | `token` | trần token và tiền ([Token và chi phí](van-hanh.md#token-và-chi-phí)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
@@ -50,6 +50,8 @@ test, cách ly dữ liệu...), thêm một vai vào `agents` trong `.claude/rol
 ```
 
 - `focus` (bắt buộc): vai này kiểm gì trước. Nội dung được đưa vào file agent và vào câu lệnh review.
+- **Dự án có workflow giao việc thì phải vẽ thêm vai đó**: hình vẽ quyết định ai review, reviewer chỉ có trong
+  `roles.yaml` thì không chạy (`apply` có cảnh báo). `delivery_flow.py show-template review-board` vẽ đủ các vai.
 - `when`: mẫu file; orchestrator chỉ gọi khi có file đổi khớp một mẫu. Bỏ trống khóa này thì soát mọi task. Reviewer
   không được gọi sẽ được nêu tên khi chạy và trong `state.json` (`reviewers_not_called`).
 - `model`: mỗi reviewer một model. `keep_model` giữ nguyên model khi áp [hồ sơ model](van-hanh.md#model-cho-từng-vai);
@@ -58,6 +60,7 @@ test, cách ly dữ liệu...), thêm một vai vào `agents` trong `.claude/rol
 - Các reviewer chạy lần lượt trong phiên chỉ đọc; FAIL đầu tiên dừng task nên các vai sau không chạy. Kết quả:
   `evidence/<task>/review.json` (vai đầu) và `review-<vai>.json`. Mỗi vai tốn gần bằng lượt review chung, nên hãy dùng
   `when`.
+- [examples/03-four-reviewers](../../examples/03-four-reviewers/README.vi.md) thêm sẵn bốn reviewer như vậy kèm checklist, sửa lại là dùng.
 - Khai sai (gõ nhầm khóa, `when` không phải danh sách, vai không `read_only`) thì `apply` từ chối, còn orchestrator
   dừng trước khi chạy agent nào.
 

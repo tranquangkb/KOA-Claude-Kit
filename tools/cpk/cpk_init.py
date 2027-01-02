@@ -76,7 +76,7 @@ COPY = {
         "state/README.md", "tools/status/build_status.py", "tools/cpk/cpk_init.py",
         "tools/status/serve.py", "tools/status/live.py", "tools/status/redact.py", "tools/status/catalog.py",
         "tools/status/web/",
-        ".claude/hooks/log_agent.py", "tools/delivery/delivery_flow.py", "tools/delivery/propose.py", "templates/workflows/",
+        ".claude/hooks/log_agent.py", "tools/delivery/delivery_flow.py", "tools/delivery/propose.py", "tools/delivery/describe.py", "templates/workflows/",
         "gates/koa-gate-map.yaml",
     ],
     "code": [
@@ -218,7 +218,7 @@ One file per piece of work, `T###-short-name.md`, written with the skill /write-
 `.claude/skills/write-task-brief/template.md`. Status: draft -> approved ({who}) -> doing -> done.
 """
     files[".gitignore"] = ("/status/\n/.claude/worktrees/\n/state/attempts.txt\n/evidence/adhoc/\n__pycache__/\n*.cpk-new\n/.cpk-runs/\n"
-                           "/cpk-proposal.json\n/.cpk/start/\n/.cpk/backup/\n/.cpk/live/\n")
+                           "/cpk-proposal.json\n/.cpk/start/\n/.cpk/backup/\n/.cpk/live/\n.coverage\n.coverage.*\ncoverage.out\n")
     if is_code:
         files["tools/orchestrator/state.json"] = json.dumps(
             {"updated": "", "max_parallel": 3, "max_repair_rounds": 3, "tasks": {}}, indent=2) + "\n"
@@ -775,6 +775,10 @@ project's gates and CI jobs, its roles, and the gates and CI steps the drawing u
    pip or npm packages CI installs. Use only tools you can name with a version. Never download or pipe a script.
 3. A CI step that is no job of the project's CI cannot be created: explain it as a manual suggestion.
 4. Anything else worth doing that the rules do not allow you to propose goes into manual suggestions.
+5. When the prompt asks you to describe a new role instead: one line that says what it does, then its job as short
+   numbered instructions another agent can follow without asking (what to read, what to do or check, when it fails).
+   Look in the repository before you name a file or folder. A role that writes gets the narrowest file patterns that
+   do the job, never a protected path; a role that only reads gets none. Do not repeat what another role already does.
 
 Answer only with the JSON the schema asks for. Be short: one line per finding."""
         elif ro:
@@ -783,7 +787,8 @@ Answer only with the JSON the schema asks for. Be short: one line per finding.""
 Return a list of issues (file, place, severity, suggestion) and a PASS or FAIL verdict."""
         else:
             write = "\n".join(f"- `{w}`" for w in ag["write"]) or "- (none)"
-            body = f"""Stack: {st_names}. Rules: `.claude/rules/kit/15-clean-code.md`, {rules}{', ' + packs_rules if packs_rules else ''}, `.claude/rules/project/`.
+            job = f"Your job: {ag['job'].strip()}\n\n" if ag.get("job") else ""
+            body = f"""{job}Stack: {st_names}. Rules: `.claude/rules/kit/15-clean-code.md`, {rules}{', ' + packs_rules if packs_rules else ''}, `.claude/rules/project/`.
 
 You may edit only (the hook enforce_roles.py blocks the rest):
 {write}
@@ -1013,7 +1018,8 @@ def sha(data: bytes) -> str:
 
 def ledger(target: pathlib.Path) -> dict:
     p = target / LEDGER
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    return {k: v.removeprefix("sha256:") if isinstance(v, str) else v for k, v in data.items()}
 
 
 def save_ledger(target: pathlib.Path, data: dict, dry: bool) -> None:
@@ -1024,6 +1030,8 @@ def save_ledger(target: pathlib.Path, data: dict, dry: bool) -> None:
                                                           "updated": TODAY, "kit_path": str(KIT)}, indent=1) + "\n", encoding="utf-8")
     if not dry and data:
         (target / LEDGER).parent.mkdir(parents=True, exist_ok=True)
+        # "sha256:" in front: gitleaks reads a bare hash next to a path with "key" or "token" in it as a secret (GT-SEC)
+        data = {k: f"sha256:{v}" if isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) else v for k, v in data.items()}
         (target / LEDGER).write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -1357,6 +1365,22 @@ def seed_workflow(target: pathlib.Path, name: str, by: str, report: dict, dry: b
         f"| {stamp} | {ver} | {by} | template {name} | set up by cpk_init |\n").encode("utf-8"), report, dry, layer="project")
 
 
+def warn_not_drawn(target: pathlib.Path) -> None:
+    """The drawing decides who reviews, so a reviewer added to roles.yaml only does nothing until it is drawn."""
+    cur = target / ".claude/delivery/WORKFLOW.bpmn"
+    if not cur.is_file():
+        return
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow  # noqa: PLC0415
+    try:
+        left = delivery_flow.plan(cur, target)["stages"]["not_drawn"]
+    except Exception:  # noqa: BLE001  (a broken drawing is GT-KB's and the orchestrator's to report)
+        return
+    if left:
+        print(f"WARN not in the delivery workflow, so they will not run: {', '.join(left)}. Draw them, or start from "
+              "`delivery_flow.py show-template review-board`; a person imports it.")
+
+
 def merged_settings(target: pathlib.Path, roles: dict) -> str | None:
     """The current settings.json plus Bash permissions and hooks roles.yaml needs; only broad patterns no longer used go."""
     path = target / ".claude/settings.json"
@@ -1547,6 +1571,7 @@ def do_apply(o):
     save_ledger(target, report.get("ledger", {}), o.dry_run)
     print(f"Generated from roles.yaml{' (dry run)' if o.dry_run else ''}:")
     describe(roles)
+    warn_not_drawn(target)
     print_report(report)
 
 
@@ -1771,7 +1796,7 @@ def main():
     i.add_argument("--lang", choices=sorted(LANGS), help="language for people (default en)")
     i.add_argument("--sandbox", action="store_true", help="turn the sandbox on (macOS, Linux, WSL2)")
     i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
-    i.add_argument("--workflow", choices=["standard", "parallel", "docs-only", "bugfix", "hotfix", "none"],
+    i.add_argument("--workflow", choices=["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "none"],
                    help="delivery workflow template when the project has none (default: standard; docs-only for doc projects)")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")

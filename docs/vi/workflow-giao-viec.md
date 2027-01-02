@@ -11,7 +11,7 @@ orchestrator không chạy được đều bị từ chối, nên hình vẽ kh�
 
 ## Tóm tắt
 
-1. **Bắt đầu từ một mẫu.** `cpk_init init` tạo sẵn (`--workflow standard|parallel|docs-only|bugfix|hotfix`). Màn
+1. **Bắt đầu từ một mẫu.** `cpk_init init` tạo sẵn (`--workflow standard|parallel|review-board|docs-only|bugfix|hotfix`). Màn
    Workflow của trang tiến độ hiện file hiện tại và mọi mẫu.
 2. **Xuất và vẽ.** Xuất file từ màn Workflow, hoặc `python3 tools/delivery/delivery_flow.py export --out my.bpmn`,
    rồi sửa bằng [bpmn.io](https://demo.bpmn.io) hoặc Camunda Modeler.
@@ -33,6 +33,7 @@ orchestrator không chạy được đều bị từ chối, nên hình vẽ kh�
 |---|---|
 | `standard` | coder, rồi gate build, code health và bảo mật, reviewer, CI, người duyệt |
 | `parallel` | coder và tester cùng lúc, mỗi người một nhánh và một phần file, gộp lại trước cùng các gate, review, CI và duyệt |
+| `review-board` | coder, rồi tester, cùng các gate đó, rồi reviewer chung và mọi reviewer khai trong `roles.yaml`, CI, duyệt ([ví dụ bốn reviewer](../../examples/03-four-reviewers/README.vi.md)) |
 | `docs-only` | người viết, gate tri thức và tiêu đề commit, review, duyệt |
 | `bugfix` | tester viết test đang trượt, rồi coder sửa lỗi, gate build, review, CI |
 | `hotfix` | coder, gate build và bảo mật, duyệt, CI, lần duyệt thứ hai để xác nhận phát hành (không có reviewer) |
@@ -49,13 +50,36 @@ Orchestrator đi theo đường từ sự kiện bắt đầu, theo các nhánh 
 2. **Gate**: các bước `gate:`, chạy bằng `gates/run_gates.sh`; mọi gate trong hình đều bắt buộc. Gate trượt thì đi
    theo nhánh trượt về agent mà nhánh đó trỏ tới, agent này sửa phần đã gộp (tối đa `max_rounds` vòng).
 3. **Review**: các bước `agent:` của vai chỉ đọc (reviewer, security-reviewer). Không vẽ review nào thì reviewer vẫn
-   chạy khi task brief yêu cầu GT-REVIEW. Reviewer được vẽ thì chạy ở mọi task; các reviewer khai trong roles.yaml chạy
-   sau các vai được vẽ ([Thêm reviewer](cau-hinh.md#thêm-reviewer)).
+   chạy khi task brief yêu cầu GT-REVIEW. **Hình vẽ quyết định ai review**: xóa một
+   reviewer khỏi hình thì nó không chạy nữa, thêm vào thì chạy, theo đúng thứ tự vẽ và với đúng chữ ghi trong hình.
+   Reviewer có khai trong `roles.yaml` mà hình không vẽ sẽ được nêu tên ở `check`, `apply`, màn Workflow và trong task
+   (`reviewers_not_drawn`). Reviewer được vẽ mà có `review.when` thì chỉ được gọi khi đổi file của nó
+   ([Thêm reviewer](cau-hinh.md#thêm-reviewer)). Có một lượt không vẽ: review bảo mật cho file nhạy cảm, bật tắt bằng
+   `security_review` trong `roles.yaml`.
 4. **CI và duyệt**: `ci:` hiện lượt GitHub Actions của nhánh đã đẩy (orchestrator không chờ); `approve:` làm task chờ
    người duyệt trước khi merge.
 
 Các gate bắt buộc trong task brief vẫn giữ nguyên. Không có file workflow thì vai owner trong brief viết và reviewer
 review, như trước.
+
+## Vai chưa có
+
+Vẽ một agent mà `roles.yaml` chưa có thì `check` và màn Workflow báo ngay (K03), và chưa import được file. Hãy mô tả vai
+đó ở terminal:
+
+```
+python3 tools/delivery/describe.py my.bpmn
+```
+
+Lệnh cho biết hình dùng vai này ở đâu và hỏi agent làm gì. **Không mô tả được thì gõ `?` rồi viết vài dòng note**: một
+lượt gọi AI (chỉ đọc) xem repo và soạn mô tả, kèm những câu chỉ bạn trả lời được. Bạn giữ, viết thêm note để soạn lại,
+hoặc bỏ; chưa gõ `yes` thì chưa ghi gì. Ví dụ note: "xem cách tính tiền, luôn là cent kiểu int, làm tròn xuống, không âm".
+
+- Trước gate đầu tiên thì vai được ghi file, và bạn hoặc bản soạn nói rõ file nào; sau gate thì chỉ đọc. Vùng bảo vệ hay
+  cả repo đều bị từ chối. Công cụ, lệnh và model do Kit đặt, không lấy từ bản soạn.
+- Vai được ghi vào `.claude/roles.yaml` và `apply` sinh file agent. Commit phần đó (thay đổi vùng bảo vệ) rồi import
+  hình. Claude không chạy được lệnh này; hook chặn.
+- Gõ nhầm tên cũng hiện ra như vai mới. Khi đó hãy sửa lại hình.
 
 ## Nhánh song song
 
@@ -87,7 +111,7 @@ Tám luật đầu (B01–B08) là luật BPMN dùng chung với KOA-M365-Agent;
 | B07, B08 | bước nào cũng có đường tới và có hình | bước không có đường vào | |
 | K01 | mỗi làn là một vai trong roles.yaml, một người, `orchestrator` hoặc `ci` | làn "developers" | làn "coder" |
 | K02 | tên bắt đầu bằng `agent:`, `gate:`, `ci:`, `approve:`, và `step:` bên trong sub-process | "Write the change" | "agent:coder Write the change" |
-| K03 | agent có thật và nằm đúng làn của nó | `agent:coder` trong làn tester | |
+| K03 | agent đã được mô tả trong `roles.yaml` ([vai mới](#vai-chưa-có)) và nằm đúng làn của nó | `agent:coder` trong làn tester | |
 | K04 | gate có trong `gates/gates.yaml` và có lệnh trong `gates/run_gates.sh`; gate là sub-process | `gate:GT-SECURITY` | `gate:GT-SEC` |
 | K05 | CI là sub-process; các bước của nó là job trong `.github/workflows/ci.yml` | `step:deploy` | `step:stack` |
 | K06 | bước duyệt thuộc làn của một người và có `koa:approval="true"` | bước duyệt trong làn coder | |

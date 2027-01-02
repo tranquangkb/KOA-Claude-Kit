@@ -9,8 +9,9 @@ replay them on your machine.
 |---|---|---|
 | [01 Clinic booking](01-docs-only-clinic-booking/README.md) | two documents, no code | knowledge with sources, an item dropped for having no source, a stack chosen from the knowledge, starter code for Python and React, a plan and four draft tasks, a task path the owner may not edit flagged |
 | [02 Inventory API](02-existing-code-inventory-api/README.md) | Python code, tests and one document | knowledge from code and documents, a conflict between them, a `.env` file never read, a command that does not exist dropped, your files untouched, a plan with `--plan` |
+| [03 Four reviewers](03-four-reviewers/README.md) | a project that has the Kit | reviewers for tests, architecture, security and data isolation added by configuration alone, and the BPMN workflow that draws them |
 
-Each example folder holds:
+Examples 01 and 02 hold:
 - `input/`: the project before the Kit.
 - `claude-answers/`: Claude's answers, written by hand for the example in the exact shape Claude must return. The
   Kit's scripts checked them like any real answer; nothing else in the output was written by hand.

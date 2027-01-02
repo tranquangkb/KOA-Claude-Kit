@@ -81,7 +81,7 @@ that prints JSON like `claude -p --output-format json`). Details: `tools/orchest
 ### Delivery workflow (BPMN)
 
 `.claude/delivery/WORKFLOW.bpmn` (protected) draws who does what for a task: the agents, the gates and CI, and where a
-person approves. `cpk_init init` gives a project without one a template (`--workflow standard|parallel|docs-only|bugfix|hotfix`;
+person approves. `cpk_init init` gives a project without one a template (`--workflow standard|parallel|review-board|docs-only|bugfix|hotfix`;
 default standard, docs-only for document projects), built from its own roles and gates.
 
 - **Draw:** export the file from the Workflow page (or `delivery_flow.py export --out my.bpmn`), edit it in bpmn.io or

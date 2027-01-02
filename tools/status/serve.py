@@ -410,6 +410,7 @@ def workflow_info(path: pathlib.Path) -> dict:
     problems, model = df.check(path, ROOT)
     plan = df.plan(path, ROOT) if model and not problems else None
     return {"version": df.version(path), "problems": problems, "model": model, "plan": plan,
+            "undescribed": df.undescribed(model, df.roles(ROOT)) if model else [],
             "estimate": estimate(plan) if plan else None}
 
 
@@ -523,7 +524,7 @@ ROUTES = [
     (re.compile(r"^/api/ci/job/(\d{1,20})$"), lambda m: ci_log(int(m.group(1)))),
     (re.compile(r"^/api/workflow/current$"), lambda m: workflow_current()),
     (re.compile(r"^/api/workflow/task/(T\d{3,}|adhoc)$"), lambda m: workflow_for_task(m.group(1))),
-    (re.compile(r"^/api/workflow/template/(standard|parallel|docs-only|bugfix|hotfix)$"), lambda m: workflow_template(m.group(1))),
+    (re.compile(r"^/api/workflow/template/(standard|parallel|review-board|docs-only|bugfix|hotfix)$"), lambda m: workflow_template(m.group(1))),
     (re.compile(r"^/api/output/(T\d{3,}|adhoc)/(\d{8}-\d{6}|none)/([\w%.{}:/-]{1,300})$"),
      lambda m: output_file(m.group(1), m.group(2), m.group(3))),
 ]
@@ -569,7 +570,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path == "/workflow.bpmn" and (ROOT / ".claude/delivery/WORKFLOW.bpmn").is_file():
             return self.send(200, (ROOT / ".claude/delivery/WORKFLOW.bpmn").read_bytes(), "application/xml",
                              {"Content-Disposition": 'attachment; filename="WORKFLOW.bpmn"'})
-        m = re.match(r"^/workflow/template/(standard|parallel|docs-only|bugfix|hotfix)\.bpmn$", url.path)
+        m = re.match(r"^/workflow/template/(standard|parallel|review-board|docs-only|bugfix|hotfix)\.bpmn$", url.path)
         if m:
             return self.send(200, delivery().template(m.group(1), ROOT).encode("utf-8"), "application/xml",
                              {"Content-Disposition": f'attachment; filename="{m.group(1)}.bpmn"'})
