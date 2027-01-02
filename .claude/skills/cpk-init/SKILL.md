@@ -32,8 +32,8 @@ If PDF or Office files need a converter, tell the user the install command it pr
 
 ## 3. Apply, only after the user agrees
 `python3 $CPK_HOME/tools/cpk/cpk_init.py start --target . --yes [--approver "<name>"] [--lang en|vi] [--models save|balanced|quality]`
-reuses the preview's answers. It writes the starter code (new projects; existing files are kept), the Kit (project
-files that already exist get a `.cpk-new` proposal instead), kb/ and, for new projects, PLAN.md and draft task
+reuses the preview's answers. It writes the starter code (new projects; existing files are kept), the Kit (merged into
+project files that exist; what cannot be merged gets a `.cpk-new` proposal), kb/ and, for new projects, PLAN.md and draft task
 briefs. Existing projects: add `--plan` for a plan. `--generator` uses a stack's official generator (downloads
 packages) instead of the offline starter; only when the user asks for it.
 

@@ -39,10 +39,12 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ci_gen import gen_ci  # noqa: E402
+import merge  # noqa: E402
 import models  # noqa: E402
 import redraw  # noqa: E402
 import reviewers  # noqa: E402
 import propose  # noqa: E402
+import setup_ai  # noqa: E402
 from stacks import READ_ONLY_TOOLS, WRITE_TOOLS, library_dirs, load_library, read_data, skeleton_stack  # noqa: E402
 
 KIT = pathlib.Path(__file__).resolve().parents[2]
@@ -58,7 +60,8 @@ COPY = {
     "all": [
         ".claude/hooks/block_protected.py", ".claude/hooks/gate_on_stop.py", ".claude/hooks/enforce_roles.py",
         ".claude/README-settings.md", "tools/cpk/py.sh", "tools/cpk/ai.py", "tools/cpk/propose.py",
-        "tools/cpk/proposal_schema.json", "tools/cpk/propose_prompt.md", "tools/cpk/redraw.py", "tools/cpk/redraw_prompt.md", "tools/cpk/redraw_schema.json", "tools/cpk/stack_prompt.md",
+        "tools/cpk/proposal_schema.json", "tools/cpk/propose_prompt.md", "tools/cpk/redraw.py", "tools/cpk/redraw_prompt.md", "tools/cpk/redraw_schema.json", "tools/cpk/merge.py",
+        "tools/cpk/setup_ai.py", "tools/cpk/setup_prompt.md", "tools/cpk/setup_schema.json", "tools/cpk/stack_prompt.md",
         "tools/cpk/start.py", "tools/cpk/plan_schema.json", "tools/cpk/plan_prompt.md",
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
@@ -116,6 +119,18 @@ ALWAYS_PROTECTED = ["gates/", ".cpk/", ".claude/", "tools/", "templates/prompts/
                     ".claude/roles.yaml", "kb/knowledge.json", "kb/sources/",
                     "kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn"]
 
+KIT_REASONS = {
+    "gates/": "the checks that decide whether work passes", ".cpk/": "the Kit's record of what it wrote; the stack library",
+    ".claude/": "roles, rules, hooks and settings of every agent", "tools/": "the Kit's scripts and the project's own checks",
+    "templates/prompts/": "prompts unattended runs use", "CLAUDE.md": "rules loaded in every session", ".mcp.json": "servers agents can reach",
+    ".pre-commit-config.yaml": "checks before a commit", ".gitattributes": "line ends the scripts depend on", ".github/workflows/": "CI",
+    ".claude/rules/": "rules loaded in every session", ".claude/hooks/": "hold agents to their files", ".claude/settings.json": "permissions and hooks",
+    ".claude/protected-paths.txt": "this list, as the hooks read it", ".claude/roles.yaml": "who may change what",
+    "kb/knowledge.json": "a person approves knowledge", "kb/sources/": "sources knowledge is checked against",
+    "kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn": "a person approves the workflow",
+    "tests/fixtures/": "data the tests compare with", "sources/": "the originals", "approved/": "what a person approved",
+}
+
 
 def git_user(target: pathlib.Path) -> str:
     try:
@@ -166,10 +181,11 @@ The source of truth is `.claude/roles.yaml`; edit it, then run `python tools/cpk
 - Before trying a new idea, read `state/TRIED.md`. At the end of a session, update `state/STATE.md`.
 - Decisions of the approver ({who}) are in `DECISIONS.md`; questions waiting for them are in `OPEN.md`.
 {lang_line}"""
-    rows = "\n".join(f"| `{p}**` | TODO: reason |" for p in prot)
-    files[f"{PROJECT_RULES}/10-protected-paths.md"] = f"""# Protected paths
+    why = {**KIT_REASONS, **getattr(o, "reasons", {})}
+    rows = "\n".join(f"| `{p}{'**' if p.endswith('/') else ''}` | {why.get(p, 'TODO: reason')} |" for p in prot)
+    files[f"{PROJECT_RULES}/10-protected-paths.md"] = f"""{front([p + "**" if p.endswith("/") else p for p in prot])}# Protected paths
 
-<!-- Project layer. The list the hooks enforce is .claude/protected-paths.txt; this table explains why. -->
+<!-- Project layer, loaded when such a file is opened. The hooks enforce .claude/protected-paths.txt; this table explains why. -->
 
 | Path | Reason |
 |---|---|
@@ -1068,6 +1084,21 @@ def place(target: pathlib.Path, rel: str, content: bytes, report: dict, dry: boo
                 dest.write_bytes(content)
             book[rel] = sha(content)
             return
+        old = cur.decode("utf-8", errors="replace")
+        if (rel in merge.ALWAYS and report.get("init")) or (rel in merge.ASKED and report.get("asked")) or merge.has_block(old):
+            both = merge.combine(rel, old, content.decode("utf-8"), target)
+            if both is not None:
+                if both != old:
+                    if not merge.has_block(old):
+                        backup(target, rel, report, dry)
+                    report.setdefault("merged", []).append(rel)
+                    if not dry:
+                        dest.write_bytes(both.encode("utf-8"))
+                else:
+                    report["same"].append(rel)
+                if rel == merge.SETTINGS:  # no block can mark JSON; from here on apply adds to it
+                    book[rel] = sha(both.encode("utf-8"))
+                return
         new = dest.with_name(dest.name + ".cpk-new")
         report["suggest"].append(f"{rel}  ->  {rel}.cpk-new")
         if not dry:
@@ -1159,6 +1190,8 @@ def print_report(report: dict) -> None:
         print(f"  Updated (Kit layer): {len(report['updated'])} files")
     for b in report.get("backed_up", []):
         print(f"  Kit file had local edits, your copy saved: {b}  (" + ("move your own lines to .claude/rules/project/" if "/rules/" in b else "compare and keep what you need") + ")")
+    for m in report.get("merged", []):
+        print(f"  Merged into your file, every line of yours kept: {m}  (original in .cpk/backup/)")
     print(f"  Already there, identical: {len(report['same'])} files")
     if report["suggest"]:
         print(f"  Already there, NOT overwritten; proposal saved next to it for a manual merge ({len(report['suggest'])}):")
@@ -1297,7 +1330,7 @@ def do_init(o):
         sys.exit("Do not install the Kit into the Kit's own folder.")
     target.mkdir(parents=True, exist_ok=True)
     use_library(target)
-    report = new_report()
+    report = new_report() | {"init": True}
     o.proposal = None
     if getattr(o, "from_proposal", None):
         load_proposal(o, target, report)
@@ -1311,8 +1344,14 @@ def do_init(o):
         if answer != shown:
             make_skeletons(target, stacks, report, o.dry_run)
             stacks = parse_stack_flag(answer)
-    make_skeletons(target, stacks, report, o.dry_run)
     only_docs = all(s["id"] == "docs" for s in stacks)
+    if interactive and not o.proposal and not only_docs and not getattr(o, "ai", False):
+        o.ai = ask("Let an AI read the project for its real check commands, rules and workflow? One read-only call, about "
+                   "1-2 USD; you see the result before anything is written (y/n)", "n", True).lower() in ("y", "yes")
+    with_ai = getattr(o, "ai", False) and not o.dry_run
+    if getattr(o, "ai", False) and o.dry_run:
+        print("Dry run: the AI is not asked")
+    make_skeletons(target, stacks, new_report() if with_ai else report, o.dry_run or with_ai)
     o.type = o.type or ask("Project type (code/doc)", "doc" if only_docs else "code", interactive)
     if o.type not in ("code", "doc"):
         sys.exit("--type must be code or doc")
@@ -1331,22 +1370,42 @@ def do_init(o):
     o.approver = o.approver or ask("Who approves (GT-HUMAN, knowledge, task briefs) and receives reports",
                                    git_user(target) or "the approver", interactive)
     if interactive and not getattr(o, "workflow", None) and not (target / ".claude/delivery/WORKFLOW.bpmn").exists():
-        o.workflow = ask_workflow("docs-only" if o.type == "doc" else "standard", target)
+        usual = "docs-only" if o.type == "doc" else "standard"
+        o.workflow = ask_workflow("from-project" if with_ai and redraw.agents_of(target) else usual, target)
     o.lang = getattr(o, "lang", None) or ask("Language for people (en, vi, ...)", "en", interactive)
     d = DEFAULTS[o.type]
     raw = o.protected if o.protected is not None else ask("Protected paths (comma-separated)", d["protected"], interactive)
     o.build_override = o.build
+    got, own = None, redraw.agents_of(target) if with_ai else {}
+    if with_ai:
+        flow = bool(own) and getattr(o, "workflow", None) in (None, "from-project")
+        reasons = [p.strip() for p in raw.split(",") if p.strip()] + [p for s in stacks for p in STACKS[s["id"]].get("protect", [])]
+        answer = setup_ai.ask(target, stacks, reasons, flow, o.lang, getattr(o, "budget", 3.0), getattr(o, "fresh", False))
+        got = setup_ai.decide(answer, target, stacks, reasons)
+        setup_ai.show(got)
+        stacks, o.reasons = got["stacks"], got["reasons"]
+        if flow:
+            o.workflow = "from-project"
     o.measure = o.measure if o.measure is not None else (
         ask("Measure command (empty if none)", d["measure"], interactive) if o.type == "code" else "")
     o.roles = build_roles(o, stacks, packs)
     if o.proposal:
         apply_proposal_commands(o)
+    for n in setup_ai.use_commands(got, o.roles) if got else []:
+        print(f"  {n}")
+    if got and got["left_out"]:
+        o.roles["project"]["left_out"] = [s for s, _ in got["left_out"]]
+    had = target / merge.SETTINGS
+    if had.exists() and merge.SETTINGS not in ledger(target):
+        o.roles["keep_allow"] = True
+    if got and (target / ".github/workflows/ci.yml").exists() and ".github/workflows/ci.yml" not in ledger(target):
+        o.roles["project"]["own_ci"] = True
     o.build = o.build or " && ".join(c for c in (stack_command(st) for st in o.roles["stack"]) if c)
     prot = [p.strip().replace("\\", "/") for p in raw.split(",") if p.strip()]
     prot = [p if "." in p.rsplit("/", 1)[-1] or p.endswith("/") else p + "/" for p in prot]
     extra = [p for st in o.roles["stack"] for p in STACKS[st["id"]].get("protect", [])]
     extra += [p for pid in packs for p in PACKS[pid].get("protect", [])]
-    o.protected = list(dict.fromkeys(prot + extra + ALWAYS_PROTECTED))
+    o.protected = list(dict.fromkeys(prot + extra + (got["protect"] if got else []) + ALWAYS_PROTECTED))
     o.python = "python" if sys.platform.startswith("win") else "python3"
 
     drawn = None
@@ -1355,11 +1414,18 @@ def do_init(o):
             print("Dry run: the project's workflow is not read (that is an AI call); cpk_init.py redraw does it alone")
         else:
             drawn = redraw.draw(target, o.lang)
-    copy_kit(target, o.type, o.name, report, o.dry_run)
     project = gen_project_files(o)
     project[".claude/roles.yaml"] = roles_text(o.roles)
     if o.proposal:
         project["CLAUDE.md"] = claude_md_from_proposal(project["CLAUDE.md"], o.proposal)
+    if got:
+        rules = got["rules"] or (["The rules of this project are in `CLAUDE.md`."] if (target / "CLAUDE.md").exists() else [])
+        if rules:
+            rel = f"{PROJECT_RULES}/00-project.md"
+            project[rel] = project[rel].split("- TODO:")[0] + "\n".join(f"- {r}" for r in rules) + "\n"
+        if not o.proposal and got["project"].get("description"):
+            project["CLAUDE.md"] = claude_md_from_proposal(project["CLAUDE.md"], propose.validate(
+                {"project": got["project"], "claude_md": got["project"]}, target, STACKS, PACKS)[0])
     kit, seeds = gen_from_roles(o.roles)
     kit.update(gen_gates(o.roles, o.protected))
     kit[".claude/settings.json"] = gen_settings(o)
@@ -1367,6 +1433,15 @@ def do_init(o):
         "* text=auto\n*.sh text eol=lf\n*.py text eol=lf\n"
     if getattr(o, "diff", False):
         show_diff(target, {**project, **kit})
+    if got:
+        show_merges(target, {**project, **kit})
+        if interactive and input("Write all of this? Type yes: ").strip().lower() != "yes" or not interactive and not o.yes:
+            print(f"Nothing written outside {setup_ai.OUT}/ and {redraw.OUT}/. Run again with --yes to write it; the AI's answer is reused.")
+            return
+        report["asked"] = True
+        use_library(target)
+        make_skeletons(target, stacks, report, False)
+    copy_kit(target, o.type, o.name, report, o.dry_run)
     for rel, text in project.items():
         place(target, rel, text.encode("utf-8"), report, o.dry_run, layer="project")
     for rel, text in kit.items():
@@ -1387,6 +1462,24 @@ def do_init(o):
         redraw.install(target, drawn, sys.modules[__name__])
     print("Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files;"
           " run `python tools/cpk/cpk_init.py check --target .`")
+
+
+def show_merges(target: pathlib.Path, generated: dict) -> None:
+    """What changes in files the project already has, line by line, before a person says yes."""
+    import difflib  # noqa: PLC0415
+    for rel in (*merge.ALWAYS, *merge.ASKED):
+        f = target / rel
+        if rel not in generated or not f.exists():
+            continue
+        old = f.read_bytes().decode("utf-8", errors="replace")
+        new = merge.combine(rel, old, generated[rel], target)
+        if new is None:
+            print(f"  {rel}: cannot be merged safely; the Kit's version goes to {rel}.cpk-new")
+            continue
+        for line in difflib.unified_diff(old.splitlines(), new.splitlines(), f"now/{rel}", f"new/{rel}", lineterm="", n=1):
+            print("  " + line)
+        if rel == merge.SETTINGS and (left := merge.not_allowed(old, generated[rel])):
+            print(f"  {rel}: {len(left)} commands the Kit usually allows stay as you have them (Claude Code asks): {', '.join(left[:4])}...")
 
 
 def seed_workflow(target: pathlib.Path, name: str, by: str, report: dict, dry: bool) -> None:
@@ -1435,9 +1528,10 @@ def merged_settings(target: pathlib.Path, roles: dict) -> str | None:
     allow = s.setdefault("permissions", {}).setdefault("allow", [])
     want = [f"Bash({a})" for ag in roles["agents"] for a in ag.get("allow", [])]
     want += [f"Bash({a})" for pid in roles.get("packs", []) for a in PACKS.get(pid, {}).get("allow", [])]
-    allow += [a for a in dict.fromkeys(want) if a not in allow]
+    if not roles.get("keep_allow"):  # the project had settings of its own: what it allows is its decision
+        allow += [a for a in dict.fromkeys(want) if a not in allow]
     # Only one kind of entry is removed: broad patterns (run any code) that roles.yaml no longer needs.
-    allow = [a for a in allow if a in want or not (a.startswith("Bash(") and (a[5:-1] in BROAD or a[5:-1] in OLD_BROAD))]
+    allow = [a for a in allow if roles.get("keep_allow") or a in want or not (a.startswith("Bash(") and (a[5:-1] in BROAD or a[5:-1] in OLD_BROAD))]
     s["permissions"]["allow"] = sorted(allow)
     pre = s.setdefault("hooks", {}).setdefault("PreToolUse", [])
     pdeny, phooks = pack_settings(roles, py)
@@ -1565,7 +1659,7 @@ def do_apply(o):
         roles["agents"].append(wr)
         changed.append("role workflow-reviewer")
     if not o.no_detect:
-        found = detect_stacks(target)
+        found = [d for d in detect_stacks(target) if f"{d['id']}:{d['root']}" not in roles["project"].get("left_out", [])]
         make_skeletons(target, [f for f in found if f["id"] not in {s["id"] for s in roles["stack"]}], report, o.dry_run)
         changed += [f"stack {x}" for x in add_detected(roles, found)]
     narrowed = narrow_allows(roles)
@@ -1724,6 +1818,7 @@ def do_check(o):
             js = {"node", "typescript-react"}
             js_roots = {stk["root"] for stk in roles.get("stack", []) if stk["id"] in js}
             new = [f"{d['id']}:{d['root']}" for d in detect_stacks(target) if d["id"] not in have and d["id"] != "docs"
+                   and f"{d['id']}:{d['root']}" not in roles["project"].get("left_out", [])
                    and not (d["id"] in js and d["root"] in js_roots)]
             if new:
                 notes.append("the repo has stacks not in roles.yaml: " + ", ".join(new) + " (run apply to add them)")
@@ -1848,6 +1943,10 @@ def main():
     for x in (s, i):
         x.add_argument("--workflow", choices=WORKFLOWS, help="delivery workflow template when the project has none "
                        "(default: standard; docs-only for doc projects); from-project: drawn from the project's own agents and scripts; none: do not use one")
+    i.add_argument("--ai", action="store_true", help="one read-only AI call fills in the project's commands, rules, reasons and workflow; "
+                   "shows the result first, --yes writes it")
+    i.add_argument("--budget", type=float, default=3.0, help="USD cap for the AI call (default 3)")
+    i.add_argument("--fresh", action="store_true", help="ask the AI again instead of using .cpk/setup/answer.json")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")
     i.add_argument("--from-proposal", help="use Claude's proposal (cpk_init.py propose), e.g. .cpk/proposal.json")

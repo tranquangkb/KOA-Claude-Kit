@@ -431,6 +431,13 @@ def run(o: argparse.Namespace, ci) -> None:
         sys.exit("No usable stack. Pass one with --stack, e.g. --stack python:. (library: "
                  + ", ".join(sorted(ci.STACKS)) + ")")
 
+    if flow == "existing":  # the same reading init --ai does; init reuses the answer
+        st = [s for s in prop["stacks"]]
+        rs = [p for s in st for p in ci.STACKS.get(s["id"], {}).get("protect", [])]
+        flow_too = bool(ci.redraw.agents_of(target)) and o.workflow in (None, "from-project")
+        keys = [{"id": s["id"], "root": s["root"]} for s in st]
+        ci.setup_ai.show(ci.setup_ai.decide(ci.setup_ai.ask(target, keys, rs, flow_too, lang, o.budget, o.fresh), target, keys, rs))
+
     say("3. What will be written")
     print("  kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md")
     if flow == "new":
@@ -476,7 +483,7 @@ def run(o: argparse.Namespace, ci) -> None:
                                 indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     ns = argparse.Namespace(target=str(target), name=None, type=None, protected=None, build=None, measure=None,
                             stack=None, packs=None, approver=approver, lang=lang, sandbox=False, yes=True,
-                            dry_run=False, from_proposal=str(final), diff=False, models=o.models, workflow=o.workflow)
+                            ai=flow == "existing", budget=o.budget, fresh=False, dry_run=False, from_proposal=str(final), diff=False, models=o.models, workflow=o.workflow)
     ci.do_init(ns)
     data = koa.write(target, know)
     print(f"  Knowledge: {len(data['items'])} items in kb/knowledge.json; start reading at kb/summary.md")

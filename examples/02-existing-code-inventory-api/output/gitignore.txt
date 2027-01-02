@@ -1,0 +1,17 @@
+# >>> KOA Kit: this block is the Kit's, apply replaces it
+/status/
+/.claude/worktrees/
+/state/attempts.txt
+/evidence/adhoc/
+__pycache__/
+*.cpk-new
+/.cpk-runs/
+/cpk-proposal.json
+/.cpk/start/
+/.cpk/backup/
+/.cpk/live/
+.coverage
+.coverage.*
+coverage.out
+# <<< KOA Kit
+.env

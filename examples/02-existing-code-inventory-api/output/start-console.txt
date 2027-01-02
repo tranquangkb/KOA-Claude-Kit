@@ -23,6 +23,9 @@ Proposal for inventory-api (type code):
   Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
   Packs: token, security
   Dropped: dropped command python.deploy = 'make deploy': make target is not in the Makefile
+One AI call (read-only) reads the project…
+What the AI found, with proof in the repository (0.00 USD):
+  check  python (.) test: pytest -q
 
 == 3. What will be written
   kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
@@ -54,6 +57,9 @@ Proposal for inventory-api (type code):
   Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
   Packs: token, security
   Dropped: dropped command python.deploy = 'make deploy': make target is not in the Makefile
+Uses the answer of the last run (.cpk/setup/answer.json); --fresh asks again
+What the AI found, with proof in the repository (0.00 USD):
+  check  python (.) test: pytest -q
 
 == 3. What will be written
   kb/knowledge.json and kb/*.md (requirements, constraints, glossary, summary); questions to OPEN.md
@@ -65,6 +71,31 @@ Proposal for inventory-api (type code):
   Description: Stock levels and reorder rules for a small warehouse.
   Stack python in .: test: pytest -q because pyproject.toml and src/inventory/
   Packs: token, security
+Uses the answer of the last run (.cpk/setup/answer.json); --fresh asks again
+What the AI found, with proof in the repository (0.00 USD):
+  check  python (.) test: pytest -q
+  Python: your project does not run `format`; the Kit's stays: ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .
+  Python: your project does not run `lint`; the Kit's stays: ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .
+  --- now/.gitignore
+  +++ new/.gitignore
+  @@ -1 +1,17 @@
+  +# >>> KOA Kit: this block is the Kit's, apply replaces it
+  +/status/
+  +/.claude/worktrees/
+  +/state/attempts.txt
+  +/evidence/adhoc/
+  +__pycache__/
+  +*.cpk-new
+  +/.cpk-runs/
+  +/cpk-proposal.json
+  +/.cpk/start/
+  +/.cpk/backup/
+  +/.cpk/live/
+  +.coverage
+  +.coverage.*
+  +coverage.out
+  +# <<< KOA Kit
+   .env
 Installed KOA Kit in inventory-api: project inventory-api, type code
   Tech stack: Python (.)
   Quality packs: token, security
@@ -73,15 +104,14 @@ Installed KOA Kit in inventory-api: project inventory-api, type code
   backend-python       writer    sonnet  medium  40         0     0.00      writes code for its stack; gates check the result
   tester               tester    haiku   low     25         0     0.00      routine test work, checked by the gates
   reviewer             reviewer  opus    high    20         0     0.00      last check before merge; a miss costs most
+  workflow-reviewer    checker   sonnet  medium  8          0     0.00      read-only review of one concern
   security-reviewer    reviewer  opus    high    -          0     0.00      last check before merge; a miss costs most
   Gates: GT-BUILD, GT-CLEAN, GT-COVERAGE, GT-COMMIT, GT-KB, GT-CONTEXT, GT-SEC, GT-GUARD
   Approver: Sam Lee; language for people: en
-  Tools missing on this machine (their gates record NOT_RUN): gitleaks, trivy
-  Protected paths: tests/fixtures/, gates/, .cpk/, .claude/, tools/, templates/prompts/, CLAUDE.md, .mcp.json, .pre-commit-config.yaml, .gitattributes, .github/workflows/, .claude/rules/, .claude/hooks/, .claude/settings.json, .claude/protected-paths.txt, .claude/roles.yaml, kb/knowledge.json, kb/sources/
-  Created: 162 files
+  Protected paths: tests/fixtures/, gates/, .cpk/, .claude/, tools/, templates/prompts/, CLAUDE.md, .mcp.json, .pre-commit-config.yaml, .gitattributes, .github/workflows/, .claude/rules/, .claude/hooks/, .claude/settings.json, .claude/protected-paths.txt, .claude/roles.yaml, kb/knowledge.json, kb/sources/, kb/10_KOA_Standard_Knowledge/00_Project_Profile/WORKFLOW.bpmn
+  Created: 243 files
+  Merged into your file, every line of yours kept: .gitignore  (original in .cpk/backup/)
   Already there, identical: 0 files
-  Already there, NOT overwritten; proposal saved next to it for a manual merge (1):
-    - .gitignore  ->  .gitignore.cpk-new
 Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files; run `python tools/cpk/cpk_init.py check --target .`
   Knowledge: 6 items in kb/knowledge.json; start reading at kb/summary.md
 
@@ -91,9 +121,7 @@ Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-ne
 
 == Check
 Checked inventory-api (type code): 24/24 required files present
-  FIX      the sandbox needs bubblewrap and socat on Linux and WSL2 (apt install bubblewrap socat); without them unattended runs stop at once
-  FIX      tools for the gates are not installed here (they record NOT_RUN): gitleaks, trivy
-  FIX      1 .cpk-new file(s) not merged: .gitignore.cpk-new
+  All good.
 
 Next steps for the approver (Sam Lee):
   1. Read kb/summary.md; answer the questions in OPEN.md; approve knowledge items you agree with:
@@ -102,3 +130,4 @@ Next steps for the approver (Sam Lee):
   3. Install the tools the gates need (see check above), then: bash gates/run_gates.sh --quick
   4. Run the first task: python tools/orchestrator/run_task.py T001  (or work on it in Claude Code)
 
+Done: the project is in inventory-api

@@ -163,7 +163,11 @@ def to_roles(parts: dict, fx: dict, roles: dict, target: pathlib.Path, cpk) -> t
         if a["writes"]:
             write = [g for g in s.get("write") or [] if isinstance(g, str)]
             wrong = describe.problems(name, {"description": "x", "job": "x", "write": write}, False, target)
-            if wrong:
+            fine = [g for g in write if not describe.problems(name, {"description": "x", "job": "x", "write": [g]}, False, target)]
+            if wrong and fine:
+                write = fine
+                notes.append(f"{name}: left out of its files: {'; '.join(wrong)[:200]}")
+            elif wrong:
                 src = tester if tester and "test" in name else None
                 write = list((src or {"write": dict.fromkeys(g for w in kit_writers for g in w["write"])})["write"])
                 notes.append(f"{name}: its files were not clear ({'; '.join(wrong)[:160]}), so it gets the Kit's for this stack: {', '.join(write)}")

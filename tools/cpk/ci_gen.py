@@ -67,6 +67,8 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
                  and not stacks_lib[s["id"]].get("skeleton")]
     skipped = [(s["name"], stacks_lib.get(s["id"], {}).get("ci", {}).get("skip", "the stack is only a skeleton, no commands yet"))
                for s in roles["stack"] if s not in ci_stacks]
+    if roles["project"].get("own_ci"):  # the project's ci.yml checks its stacks; the Kit adds one job next to it
+        ci_stacks = skipped = []
     ci_specs = [s for s in specs if s["ci"]]
     stack_gates = ",".join(s["name"] for s in ci_specs if any(t != "common" for t, _ in s["items"]))
     common_gates = ",".join([s["name"] for s in ci_specs if any(t == "common" for t, _ in s["items"])] + ["GT-GUARD"])
@@ -185,7 +187,12 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
           "        with:", "          pattern: evidence-*", "          path: evidence-ci"]
     L += _run('python3 tools/cpk/ci_summary.py evidence-ci --out evidence/ci >> "$GITHUB_STEP_SUMMARY"', "      ", "Gather gate results")
     L += [f"      - uses: {up}", "        if: always()", "        with:", "          name: cpk-evidence", "          path: evidence/ci/"]
-    files = {".github/workflows/ci.yml": "\n".join(L) + "\n"}
+    text = "\n".join(L) + "\n"
+    if roles["project"].get("own_ci"):
+        text = re.sub(r"(?ms)^  changes:\n.*?(?=^  common:)", "", text)
+        files = {".github/workflows/koa-kit.yml": re.sub(r"(?ms)^  summary:\n.*", "", text)}
+    else:
+        files = {".github/workflows/ci.yml": text}
     files[".pre-commit-config.yaml"] = gen_precommit(roles, lib)
     return files
 
