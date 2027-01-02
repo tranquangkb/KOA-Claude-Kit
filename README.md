@@ -14,8 +14,12 @@ agents and gates, and drafts a plan. People stay in charge of every decision tha
 
 > [!NOTE]
 > KOA Kit for Claude Code is a community project, not made or endorsed by Anthropic. "Claude" in the name only says
-> which tool it works with. Every Claude step was tested with a fake Claude,
-> not yet in a real Claude Code session; see [what has not been tried](docs/safety.md#limits-and-what-has-not-been-tried).
+> which tool it works with.
+>
+> **Early version.** The orchestrator has taken one small task on a real Python project through real Claude Code
+> sessions (writing agent, gates, reviewer, stop for the approver), on Linux in WSL2. `start`, knowledge extraction and
+> parallel agents have only been tested with a fake Claude. See
+> [what has not been tried](docs/safety.md#limits-and-what-has-not-been-tried).
 
 ## Why KOA Kit
 
@@ -132,7 +136,7 @@ ignored by git. CI data comes from `gh api` (read-only) when `gh` is signed in. 
 | Skills | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Tools | setup, knowledge (KOA), model per role and agent audit, orchestrator, status page, CI generator | `tools/` |
 | KOA standard shared with KOA-M365-Agent | knowledge standard and checker, BPMN workflows, output standard and templates | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
-| Self-test | 128 cases | `python3 tools/cpk/selftest.py` |
+| Self-test | 187 cases | `python3 tools/cpk/selftest.py` |
 
 A missing language becomes a skeleton you complete with `/cpk-stack`.
 
