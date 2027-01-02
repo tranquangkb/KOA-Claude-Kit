@@ -14,8 +14,11 @@ quyết mọi việc quan trọng.
 
 > [!NOTE]
 > KOA Kit for Claude Code là dự án cộng đồng, không do Anthropic làm hay bảo trợ. Chữ "Claude" trong tên chỉ để nói
-> Kit dùng với công cụ nào. Mọi bước có Claude mới thử bằng Claude giả, chưa chạy trong
-> phiên Claude Code thật; xem [điều chưa thử](docs/vi/an-toan.md#giới-hạn-và-điều-chưa-thử).
+> Kit dùng với công cụ nào.
+>
+> **Bản còn sớm.** Orchestrator đã chạy trọn một task nhỏ trên một dự án Python thật bằng phiên Claude Code thật (agent
+> viết code, gate, reviewer, dừng chờ người duyệt), trên Linux trong WSL2. `start`, việc rút tri thức và agent song song
+> mới thử bằng Claude giả. Xem [điều chưa thử](docs/vi/an-toan.md#giới-hạn-và-điều-chưa-thử).
 
 ## Vì sao dùng KOA Kit
 
@@ -129,7 +132,7 @@ bằng `gh api` (chỉ đọc) khi `gh` đã đăng nhập. Trang tĩnh (`tools/
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Công cụ | khởi tạo, tri thức (KOA), model từng vai và audit agent, orchestrator, trang trạng thái, sinh CI | `tools/` |
 | Chuẩn KOA dùng chung với KOA-M365-Agent | chuẩn tri thức và công cụ kiểm, workflow BPMN, chuẩn đầu ra và mẫu | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
-| Self-test | 128 ca | `python3 tools/cpk/selftest.py` |
+| Self-test | 187 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 

@@ -66,7 +66,7 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
 | Task stops: "the hook did not run" | old Claude Code or `--bare`: `claude update`, check that `.claude/settings.json` has the hooks block |
 | Task stops: "touched protected paths" | the agent edited `tools/`, `gates/`, `.claude/`...: never merged; if a change is needed, the approver makes it on `main` and reruns the task |
 | `check` reports Git Bash missing (Windows) | install Git for Windows, or set `CPK_BASH` to Git's `bash.exe` |
-| Checking the Kit after changing it | `python3 tools/cpk/selftest.py` (117 cases, with one per High finding of the independent review, both `start` flows with a fake Claude, KOA, layers and upgrade) |
+| Checking the Kit after changing it | `python3 tools/cpk/selftest.py` (with one case per High finding of the independent review, both `start` flows with a fake Claude, KOA, layers and upgrade) |
 
 ## Limits and what has not been tried
 
@@ -79,8 +79,12 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
 - GT-HUMAN has no code that blocks: approval is a person's step.
 - Reviewers and Claude's knowledge extraction are models and can miss things; a found quote shows the text exists,
   not that Claude's reading of it is right. The approver's review is what makes an item approved.
-- Not tried yet: a real Claude Code session for `start`, `koa.py extract` and the orchestrator (all tested with a fake
-  Claude), a real sandbox, Windows, MetaEditor, hadolint, tflint, terraform. CI on GitHub with gitleaks, semgrep, trivy,
+- Tried with real Claude Code sessions: one small task on a real Python project, run by the orchestrator in WSL2 with the
+  sandbox on (writing agent, gates, reviewer, rebase, stop for the approver; the gates were adapted to that project),
+  and one call of a reviewer declared in `roles.yaml`. One task is not proof for larger ones.
+- Tested with a fake Claude only: `start`, `koa.py extract`, the tester, the security-reviewer, the workflow-reviewer,
+  repair rounds and parallel agents.
+- Not tried yet: MetaEditor, tflint, terraform. On plain Windows the self-test stops with an error; use WSL2. CI on GitHub with gitleaks, semgrep, trivy,
   bandit and pip-audit runs on this repository (Python stack only).
   Starter code was built and tested for Python, Node, TypeScript + React, Go and Java; Terraform, Docker, MQL5 and docs
   starters were not run.

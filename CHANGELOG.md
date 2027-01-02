@@ -95,6 +95,8 @@ version a project records when it installs or upgrades the Kit.
 - The Stop hook, in a task of the orchestrator, runs only the gates the task requires (plus GT-GUARD). The orchestrator
   still runs them all afterwards.
 
+- README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
+
 ### Fixed
 - GT-GUARD no longer passes when it cannot compare with the base branch (`BASE_REF` missing, or no common commit): it
   fails and says so. A protected file that is moved away counts as changed, in GT-GUARD and in the orchestrator.

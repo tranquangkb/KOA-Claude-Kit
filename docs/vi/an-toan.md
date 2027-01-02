@@ -66,7 +66,7 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 | Task dừng: "hook không chạy" | Claude Code cũ hoặc chạy `--bare`: `claude update`, kiểm `.claude/settings.json` có khối hooks |
 | Task dừng: "đụng vùng cấm" | agent sửa `tools/`, `gates/`, `.claude/`...: không bao giờ gộp; cần đổi thì người duyệt sửa trên `main` rồi chạy lại |
 | `check` báo thiếu Git Bash (Windows) | cài Git for Windows, hoặc đặt `CPK_BASH` trỏ tới `bash.exe` của Git |
-| Kiểm Kit sau khi sửa | `python3 tools/cpk/selftest.py` (117 ca, gồm ca cho từng lỗi Cao của bản soát độc lập, cả hai luồng `start` với Claude giả, KOA, hai lớp và nâng cấp) |
+| Kiểm Kit sau khi sửa | `python3 tools/cpk/selftest.py` (gồm ca cho từng lỗi Cao của bản soát độc lập, cả hai luồng `start` với Claude giả, KOA, hai lớp và nâng cấp) |
 
 ## Giới hạn và điều chưa thử
 
@@ -78,8 +78,12 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 - GT-HUMAN không có code chặn: duyệt là bước của người.
 - Reviewer và việc Claude rút tri thức là mô hình, có thể sót; câu trích tìm thấy chỉ chứng minh đoạn chữ có thật,
   không chứng minh Claude hiểu đúng. Việc người duyệt đọc mới làm một mục thành approved.
-- Chưa thử: phiên Claude Code thật cho `start`, `koa.py extract` và orchestrator (đều thử bằng Claude giả), sandbox thật,
-  Windows, MetaEditor, hadolint, tflint, terraform. CI trên GitHub với gitleaks, semgrep, trivy, bandit, pip-audit đã chạy
+- Đã thử bằng phiên Claude Code thật: một task nhỏ trên một dự án Python thật, orchestrator chạy trong WSL2 có bật sandbox
+  (agent viết code, gate, reviewer, rebase, dừng chờ người duyệt; gate đã chỉnh cho hợp dự án đó), và một lượt gọi
+  reviewer khai trong `roles.yaml`. Một task chưa đủ để kết luận cho task lớn hơn.
+- Mới thử bằng Claude giả: `start`, `koa.py extract`, tester, security-reviewer, workflow-reviewer, vòng sửa lỗi và agent
+  song song.
+- Chưa thử: MetaEditor, tflint, terraform. Trên Windows thuần, self-test dừng vì lỗi; hãy dùng WSL2. CI trên GitHub với gitleaks, semgrep, trivy, bandit, pip-audit đã chạy
   trên chính repo này (chỉ stack Python). Code nền đã build và
   test cho Python, Node, TypeScript + React, Go, Java; code nền Terraform, Docker, MQL5 và docs chưa chạy.
 - Không dùng merge queue của GitHub (cần repo tổ chức); orchestrator gộp từng task một.
