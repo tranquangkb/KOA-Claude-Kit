@@ -704,6 +704,46 @@ def declared_reviewers(tmp: pathlib.Path, rt) -> None:
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
+def own_ci_and_lint(tmp: pathlib.Path) -> None:
+    """A project that has its own CI and linter: the workflow shows its jobs, its linter leaves the Kit's scripts alone."""
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df  # noqa: PLC0415
+    own = ("name: ci\non: [push]\ndefaults:\n  run:\n    shell: bash\njobs:  # ours\n\n    lint:  # fast\n        runs-on: x\n        steps:\n"
+           "            - run: make lint\n\n    # the tests\n    unit-tests:\n        runs-on: x\n        steps: []\nenv:\n    LATER:\n")
+    mine = "import os, sys\nl = 1\n"
+    repo = make_repo(tmp, "ownci", {"pyproject.toml": "[project]\nname='o'\n", "o/x.py": "x = 1\n", ".github/workflows/ci.yml": own,
+                                    "ruff.toml": "[lint]\nselect = ['E', 'F', 'I', 'S']\n", "tools/orchestrator/mine.py": mine})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    flow = repo / ".claude/delivery/WORKFLOW.bpmn"
+    steps = re.findall(r'name="step:(\S+) [^"]*"', flow.read_text(encoding="utf-8").split('name="ci:CI')[1].split("</bpmn:subProcess>")[0])
+    ok((repo / ".github/workflows/ci.yml").read_text(encoding="utf-8") == own and steps == ["lint", "unit-tests"] and df.verify(repo) == [],
+       f"a project with its own ci.yml keeps it, and its workflow shows its own jobs and passes GT-KB ({steps})")
+    (repo / ".github/workflows/ci.yml").unlink()
+    none = tmp / "no-ci.bpmn"
+    none.write_text(df.template("standard", repo), encoding="utf-8")
+    ok("ci:CI" not in none.read_text(encoding="utf-8") and df.check(none, repo)[0] == [], "without a ci.yml the template draws no CI step")
+    write(repo, ".github/workflows/ci.yml", own)
+    flow.unlink()
+    r = sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+    ok(r.returncode == 0 and not flow.exists(), "apply does not bring back a delivery workflow the project removed")
+    kit_py = [p for p in repo.rglob("*.py") if p.relative_to(repo).as_posix().startswith((".claude/", "tools/")) and "library" not in p.parts]
+    bare = [p.name for p in kit_py if p.name != "mine.py" and not all(m in p.read_text(encoding="utf-8")[:200] for m in ("# ruff: noqa", "# fmt: off"))]
+    ok(not bare and (repo / "tools/orchestrator/mine.py").read_text(encoding="utf-8") == mine,
+       f"every Kit script tells the project's linter to leave it alone; the project's scripts are untouched ({bare})")
+    nested = [p.relative_to(repo).as_posix() for n in ("pyproject.toml", "ruff.toml", "tsconfig.json", "eslint.config.js", "package.json")
+              for p in repo.rglob(n) if p.parent != repo]
+    ok(not nested, f"the Kit brings no nested tool settings into a project ({nested})")
+    if shutil.which("ruff"):
+        files = {ln.split(":")[0].replace("\\", "/") for ln in sh(["ruff", "check", "--output-format", "concise", "."], repo).stdout.splitlines()
+                 if re.search(r":\d+:\d+:", ln)}
+        fmt = set(re.findall(r"[\w./-]+\.py\b", sh(["ruff", "format", "--check", "."], repo).stdout.replace("\\", "/")))
+        ok(files == fmt == {"tools/orchestrator/mine.py"},
+           f"ruff finds only the project's own faults, also in a folder it shares with the Kit ({sorted(files)}, {fmt})")
+    r = sh([sys.executable, str(INIT), "upgrade", "--target", str(repo)], repo)
+    ok(r.returncode == 0 and not list(repo.rglob("run_task.py.cpk-new")) and not (repo / ".cpk/backup").exists() and not flow.exists(),
+       "upgrade sees the marked scripts as the Kit's own: no backup, no .cpk-new")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cpk-selftest-"))
     try:
@@ -908,6 +948,7 @@ def main() -> int:
             ok("py-ok" in r.stdout, "C4 a broken python3 (Store alias) falls back to python")
         gates_and_review(tmp, mono, rt)
         declared_reviewers(tmp, rt)
+        own_ci_and_lint(tmp)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")

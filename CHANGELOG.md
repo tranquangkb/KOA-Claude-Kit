@@ -106,6 +106,12 @@ version a project records when it installs or upgrades the Kit.
   (`tools/cpk/log_filter.py`).
 - The Stop hook's logs in `evidence/adhoc/` no longer stop a task as "uncommitted changes", nor start the gates again.
   New projects ignore that folder in git.
+- Installing into a project that has its own CI and linter: the delivery workflow is drawn with the jobs of the
+  project's `ci.yml` (before, the Kit's own jobs, so GT-KB failed at once), or without a CI step when there is none.
+  `apply` and `upgrade` no longer bring back a delivery workflow that was removed or refused (`--workflow none`).
+  The Kit's Python scripts carry marks that make the project's ruff and mypy skip them, and starter code with its
+  nested settings files is no longer copied into projects. An older install keeps its copy: delete
+  `tools/cpk/library/stacks/*/scaffold/` by hand.
 
 ## [0.7.0] - 2026-12-30
 

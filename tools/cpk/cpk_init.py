@@ -1079,6 +1079,18 @@ def ask(prompt: str, default: str, interactive: bool) -> str:
     return ans or default
 
 
+MARKS = b"# ruff: noqa\n# fmt: off\n# mypy: ignore-errors\n"
+
+
+def marked(data: bytes) -> bytes:
+    """A Kit script as it goes into a project: the project's own linters leave it alone. Marks in the file, because a
+    config file in the folder would also cover the project's own scripts next to it (e.g. in tools/orchestrator/)."""
+    if MARKS in data:
+        return data
+    head, nl, rest = data.partition(b"\n")
+    return head + nl + MARKS + rest if head.startswith(b"#!") else MARKS + data
+
+
 def copy_kit(target: pathlib.Path, kind: str, name: str, report: dict, dry: bool) -> None:
     rels = []
     for rel in COPY["all"] + (COPY["code"] if kind == "code" else []):
@@ -1087,6 +1099,9 @@ def copy_kit(target: pathlib.Path, kind: str, name: str, report: dict, dry: bool
                      if p.is_file() and "__pycache__" not in p.parts]
         else:
             rels.append(rel)
+    # Starter code stays in the Kit: `start` reads it there, and its pyproject.toml, tsconfig.json... inside a project
+    # would be found by the project's own tools as nested settings.
+    rels = [r for r in rels if not (r.startswith("tools/cpk/library/") and "/scaffold/" in r)]
     for rel in rels:
         src = KIT / rel
         if not src.exists():
@@ -1102,6 +1117,8 @@ def copy_kit(target: pathlib.Path, kind: str, name: str, report: dict, dry: bool
             if not (target / rel).exists():
                 place(target, rel, data, report, dry, layer="project")
             continue
+        if rel.endswith(".py"):
+            data = marked(data)
         place(target, rel, data, report, dry)
 
 
@@ -1523,7 +1540,8 @@ def do_apply(o):
     for rel, text in seeds.items():
         if not (target / rel).exists():
             place(target, rel, text.encode("utf-8"), report, o.dry_run, layer="project")
-    if (target / "tools/delivery/delivery_flow.py").exists() or (KIT / "tools/delivery/delivery_flow.py").exists():
+    # Only when this Kit brings the delivery workflow for the first time: a missing one was removed or not wanted.
+    if "tools/delivery/delivery_flow.py" not in ledger(target) and (KIT / "tools/delivery/delivery_flow.py").exists():
         seed_workflow(target, "docs-only" if roles["project"].get("type") == "doc" else "standard",
                       roles.get("humans", {}).get("approver", "approver"), report, o.dry_run)
     save_ledger(target, report.get("ledger", {}), o.dry_run)
