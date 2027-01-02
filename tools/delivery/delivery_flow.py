@@ -2,7 +2,7 @@
 """The delivery workflow of a KOA Kit project: who does what, which gates and CI run, where a person approves.
 
   python3 tools/delivery/delivery_flow.py check [FILE.bpmn]          # the BPMN rules and the Kit drawing rules
-  python3 tools/delivery/delivery_flow.py templates                  # the templates: standard, docs-only, bugfix, hotfix
+  python3 tools/delivery/delivery_flow.py templates                  # the templates (standard, parallel, review-board...)
   python3 tools/delivery/delivery_flow.py show-template NAME         # print a template, built from this project's gates
   python3 tools/delivery/delivery_flow.py export [--out FILE]        # the current workflow, for bpmn.io or Camunda Modeler
   python3 tools/delivery/delivery_flow.py plan [FILE.bpmn]           # as JSON: the agents, gates, CI and approvals in order
@@ -65,6 +65,7 @@ NAME = re.compile(r"^(agent|gate|ci|approve|step):([\w.-]+)\s+(.+)$")
 TEMPLATES = {
     "standard": "the Kit's usual path: coder, build, clean and security gates, review, CI, approval",
     "parallel": "coder and tester at the same time, each in its own branch and files, joined before the gates",
+    "review-board": "coder, then tester, the gates, then the general reviewer and every reviewer roles.yaml declares, CI, approval",
     "docs-only": "documents only: writer, knowledge and commit gates, review, approval",
     "bugfix": "a failing test first, then the fix, build gate, review, CI",
     "hotfix": "a quick fix with two approvals: before the merge and after CI",
@@ -89,6 +90,11 @@ def roles(root: pathlib.Path) -> dict:
     agents = data.get("agents", [])
     return {"agents": [a.get("name", "") for a in agents], "people": people or ["approver"],
             "read_only": [a.get("name", "") for a in agents if a.get("read_only")],
+            # the reviewers a drawing shows on every task; one with "when" is called for its files only, so it is not drawn
+            "declared": [a.get("name", "") for a in agents if a.get("name") != "reviewer" and isinstance(a.get("review"), dict)
+                         and "when" not in a["review"]],
+            "on_files": {a.get("name", ""): a["review"]["when"] for a in agents if a.get("name") != "reviewer"
+                         and isinstance(a.get("review"), dict) and "when" in a["review"]},
             "write": {a.get("name", ""): list(a.get("write") or []) for a in agents}}
 
 
@@ -498,7 +504,12 @@ def plan(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> dict:
                          "outputs": [m["data"][o]["name"] for o in c["outputs"] if o in m["data"]]}
                         for c in m["nodes"].values() if c["parent"] == n and c["prefix"] == "step"]}
              for n in order if m["nodes"][n]["prefix"]]
-    st, _ = stages(m, roles(root))
+    rl = roles(root)
+    st, _ = stages(m, rl)
+    drawn = {r["role"] for r in st["review"]}
+    # not in the drawing, and called all the same: what runs is the drawing plus roles.yaml
+    st["also_review"] = [{"role": r} for r in rl.get("declared", []) if r not in drawn] \
+        + [{"role": r, "when": w} for r, w in rl.get("on_files", {}).items() if r not in drawn]
     return {"version": version(path), "stages": st, "agents": [s["ref"] for s in steps if s["prefix"] == "agent"],
             "gates": [s["ref"] for s in steps if s["prefix"] == "gate"],
             "ci": [s["ref"] for s in steps if s["prefix"] == "ci"],
@@ -527,6 +538,12 @@ def template(name: str, root: pathlib.Path = pathlib.Path(".")) -> str:
                 ("agent", tester, "Write the tests", ", ".join(tw[:1]) or "tests/**")]
         seq = [("parallel", both, "")] + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-BUILD", "GT-CLEAN", "GT-SEC")] \
             + [("agent", reviewer, "Review the change"), ("ci", "CI", "Run the pipeline"), ("approve", person, "Approve the merge")]
+    elif name == "review-board":
+        tests = [("agent", tester, "Add the missing tests")] if tester != coder else []
+        seq = [("agent", coder, "Write the change")] + tests \
+            + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-BUILD", "GT-CLEAN", "GT-SEC")] \
+            + [("agent", r, "Review the change") for r in [reviewer, *rl.get("declared", [])]] \
+            + [("ci", "CI", "Run the pipeline"), ("approve", person, "Approve the merge")]
     elif name == "docs-only":
         seq = [("agent", coder, "Write the documents")] + [("gate", g, GATE_LABEL.get(g, "Run the gate")) for g in pick("GT-KB", "GT-COMMIT")] \
             + [("agent", reviewer, "Review the documents"), ("approve", person, "Approve the documents")]
@@ -792,7 +809,7 @@ def estimate(plan: dict, root: pathlib.Path = pathlib.Path(".")) -> dict:
                     continue  # the header, or a row with no numbers
     st = plan.get("stages") or {}
     writers = [a["role"] for b in st.get("build", []) for a in ([b] if b["kind"] == "agent" else [x for br in b["branches"] for x in br])]
-    roles = writers + [r["role"] for r in st.get("review", [])]
+    roles = writers + [r["role"] for r in st.get("review", [])] + [r["role"] for r in st.get("also_review", []) if "when" not in r]
     at_once = max([len(b["branches"]) for b in st.get("build", []) if b["kind"] == "parallel"] or [1])
     avg = {}
     for role in set(roles):
@@ -875,6 +892,9 @@ def main(argv: list[str] | None = None) -> int:
             if not probs:
                 steps = sum(1 for x in m["nodes"].values() if x["tag"] in koa_bpmn.ACTIVITIES and not x["parent"])
                 print(f"PASS {f}: version {version(f)}, {steps} steps")
+                for r in plan(f)["stages"]["also_review"]:
+                    files = f", when a changed file matches {', '.join(r['when'])}" if "when" in r else ", on every task"
+                    print(f"NOTE {r['role']} is not in this drawing and still reviews{files}: roles.yaml declares it")
         return 1 if probs else 0
     if a.cmd == "verify":
         probs = verify(pathlib.Path("."))

@@ -63,7 +63,7 @@ def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     sys.path.insert(0, str(KIT / "tools/delivery"))
     import delivery_flow as df  # noqa: PLC0415
     good = [n for n in df.TEMPLATES if not df.check(KIT / f"templates/workflows/{n}.bpmn", KIT)[0]]
-    ok(good == list(df.TEMPLATES), "the five workflow templates (standard, parallel, docs-only, bugfix, hotfix) follow the BPMN and Kit rules")
+    ok(good == list(df.TEMPLATES), "the six workflow templates (standard, parallel, review-board, docs-only, bugfix, hotfix) follow the BPMN and Kit rules")
     text = (KIT / "templates/workflows/standard.bpmn").read_text(encoding="utf-8")
     cases = {
         "K01": text.replace('name="reviewer"', 'name="auditor"', 1),
@@ -680,6 +680,23 @@ def declared_reviewers(tmp: pathlib.Path, rt) -> None:
         end, st = run("T6", "r/y.py")
         ok([c[0] for c in calls] == ["iso-reviewer", "arch-reviewer"] and st["reviewers_not_called"] == [],
            f"a reviewer drawn in the delivery workflow always runs, once, and the declared ones come after it ({end})")
+        sys.path.insert(0, str(KIT / "tools/delivery"))
+        import delivery_flow as df  # noqa: PLC0415
+        board = tmp / "board.bpmn"
+        board.write_text(df.template("review-board", repo), encoding="utf-8")
+        flow = df.plan(board, repo)
+        end, st = run("T7", "r/y.py")
+        ok([b["role"] for b in flow["stages"]["build"]] == ["backend-python", "tester"]
+           and [r["role"] for r in flow["stages"]["review"]] == ["reviewer", "arch-reviewer"] == [c[0] for c in calls]
+           and flow["stages"]["also_review"] == [{"role": "iso-reviewer", "when": ["r/db/**", "**/*.sql"]}],
+           f"the review-board template draws the project's own reviewers, and the orchestrator calls them in that order ({end})")
+        text = board.read_text(encoding="utf-8")
+        board.write_text(text.replace("arch-reviewer", "security-reviewer"), encoding="utf-8")
+        flow = df.plan(board, repo)
+        end, st = run("T8", "r/y.py")
+        ok([c[0] for c in calls] == ["reviewer", "security-reviewer", "arch-reviewer"]
+           and {"role": "arch-reviewer"} in flow["stages"]["also_review"] and df.estimate(flow, repo)["sessions"] == 5,
+           "a declared reviewer taken out of the drawing still reviews; the plan and the session count say so")
         flow = None
         fails.add("iso-reviewer")
         end, st = run("T3", "r/db/z.py")
@@ -742,6 +759,49 @@ def own_ci_and_lint(tmp: pathlib.Path) -> None:
     r = sh([sys.executable, str(INIT), "upgrade", "--target", str(repo)], repo)
     ok(r.returncode == 0 and not list(repo.rglob("run_task.py.cpk-new")) and not (repo / ".cpk/backup").exists() and not flow.exists(),
        "upgrade sees the marked scripts as the Kit's own: no backup, no .cpk-new")
+
+
+def four_reviewers(tmp: pathlib.Path) -> None:
+    """examples/03-four-reviewers: configuration only, and the Kit takes it."""
+    ex = KIT / "examples/03-four-reviewers"
+    if not ex.is_dir():  # a project's copy of the Kit has no examples
+        return
+    repo = make_repo(tmp, "board", {"pyproject.toml": "[project]\nname='b'\n", "b/x.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    path = repo / ".claude/roles.yaml"
+    before = path.read_text(encoding="utf-8")
+    add = [sys.executable, str(ex / "add.py"), "--target", str(repo)]
+    shown = sh(add, repo).stdout
+    ok("Nothing written" in shown and path.read_text(encoding="utf-8") == before and not (repo / ".claude/review").exists(),
+       "example 03: without --yes it only shows the change")
+    write(repo, ".claude/review/tests.md", "our own\n")
+    sh(add + ["--yes"], repo)
+    r = sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+    roles = load_roles(repo)
+    import reviewers as rv  # noqa: PLC0415
+    names = [a["name"] for a in rv.extra(roles)]
+    agents = {n: (repo / f".claude/agents/{n}.md").read_text(encoding="utf-8") for n in ["reviewer", *names]
+              if (repo / f".claude/agents/{n}.md").exists()}
+    named = {m for x in agents.values() for m in re.findall(r"\.claude/[\w./-]+\.md", x.split("Your focus:")[-1])}
+    missing = [m for m in named if not (repo / m).is_file()]
+    ok(r.returncode == 0 and names == ["architecture-reviewer", "app-security-reviewer", "isolation-reviewer"] and len(agents) == 4
+       and rv.problems(roles) == [] and not missing and roles["security_review"]["enabled"] is False and len(named) >= 6,
+       f"example 03: the Kit takes the four reviewers from configuration alone, and every checklist they name exists ({missing})")
+    text = path.read_text(encoding="utf-8")
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df  # noqa: PLC0415
+    probs, _ = df.check(ex / "workflow.bpmn", repo)
+    ok(not probs and [r["role"] for r in df.plan(ex / "workflow.bpmn", repo)["stages"]["review"]] == ["reviewer", *names],
+       f"example 03: its workflow passes the drawing rules in such a project and draws the four reviewers ({probs[:2]})")
+    less = tmp / "less.bpmn"
+    less.write_text((ex / "workflow.bpmn").read_text(encoding="utf-8").replace("isolation-reviewer", "security-reviewer"), encoding="utf-8")
+    says = sh([sys.executable, "tools/delivery/delivery_flow.py", "check", str(less)], repo)
+    ok(says.returncode == 0 and "NOTE isolation-reviewer is not in this drawing and still reviews" in says.stdout,
+       "check names a declared reviewer that a drawing leaves out, because it still runs")
+    again = sh(add + ["--yes"], repo).stdout
+    ok("Nothing to add" in again and path.read_text(encoding="utf-8") == text and text.startswith("# ")
+       and (repo / ".claude/review/tests.md").read_text(encoding="utf-8") == "our own\n",
+       "example 03: a second run changes nothing, and a checklist of the project is kept")
 
 
 def main() -> int:
@@ -949,6 +1009,7 @@ def main() -> int:
         gates_and_review(tmp, mono, rt)
         declared_reviewers(tmp, rt)
         own_ci_and_lint(tmp)
+        four_reviewers(tmp)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")

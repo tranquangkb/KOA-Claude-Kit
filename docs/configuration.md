@@ -58,6 +58,7 @@ Every task gets the general `reviewer`, and sensitive files call `security-revie
 - Reviewers run one after another in read-only sessions; the first FAIL stops the task, so the ones after it do not
   run. Answers: `evidence/<task>/review.json` (the first) and `review-<role>.json`. Each one costs about as much as
   the general review, so use `when`.
+- [examples/03-four-reviewers](../examples/03-four-reviewers/README.md) adds four such reviewers with checklists, ready to adapt.
 - A wrong setting (a misspelt key, `when` that is not a list, a role that is not `read_only`) makes `apply` refuse and
   the orchestrator stop before any agent runs.
 

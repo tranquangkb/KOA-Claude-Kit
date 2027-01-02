@@ -7,6 +7,11 @@ version a project records when it installs or upgrades the Kit.
 ## [Unreleased]
 
 ### Added
+- Example `examples/03-four-reviewers`: reviewers for tests, architecture, security and data isolation as configuration
+  only (roles, checklists, a script that merges them into a project) and their workflow in BPMN.
+- Delivery workflow template `review-board`: coder, tester, gates, the general reviewer and every reviewer the project
+  declares. A declared reviewer that is not in a drawing still reviews, and `check`, `plan`, the session count and the
+  Workflow page now say so.
 - Reviewers per project: a read-only role in `roles.yaml` with `review` (`focus`, and `when`: the files that call it)
   becomes an extra reviewer with its own model; the general reviewer may have a focus too. Wrong settings are refused
   by `apply` and stop the orchestrator before any agent runs; a reviewer that was not called is named

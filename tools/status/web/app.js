@@ -564,6 +564,8 @@ function runsPanel(plan, est) {
     [...new Set(Object.values(st.repair || {}).map((a) => a.role))].join(", ") || "the first agent", ", at most 3 rounds."));
   items.push(h("li", {}, h("b", {}, "Review "), (st.review || []).length ? st.review.map((a) => a.role).join(", ")
     : "none drawn (the reviewer still runs when the brief requires GT-REVIEW)"));
+  for (const a of st.also_review || []) items.push(h("li", {}, h("b", {}, "Also reviews "), a.role,
+    ` (not in this drawing; roles.yaml declares it, ${a.when ? "for files that match " + a.when.join(", ") : "on every task"})`));
   if ((st.ci || []).length) items.push(h("li", {}, h("b", {}, "CI "), "runs on GitHub when the branch is pushed; the orchestrator does not wait for it."));
   if ((st.approvals || []).length) items.push(h("li", {}, h("b", {}, "Approval "), `${st.approvals.join(", ")}: the task waits before the merge.`));
   const cost = !est ? null : est.runs
@@ -720,7 +722,7 @@ const ROUTES = [
   [/^agents$/, () => ["Agents", agentsView()]],
   [/^approvals$/, () => ["Waiting for the approver", tableView("open", 4)]],
   [/^workflow$/, () => ["Delivery workflow", workflowView(null)]],
-  [/^workflow\/template\/(standard|parallel|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
+  [/^workflow\/template\/(standard|parallel|review-board|docs-only|bugfix|hotfix)$/, (m) => ["Template", workflowView(m[1])]],
   [/^decisions$/, () => ["Decisions", tableView("decisions", 5)]],
 ];
 

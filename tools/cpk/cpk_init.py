@@ -1771,7 +1771,7 @@ def main():
     i.add_argument("--lang", choices=sorted(LANGS), help="language for people (default en)")
     i.add_argument("--sandbox", action="store_true", help="turn the sandbox on (macOS, Linux, WSL2)")
     i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
-    i.add_argument("--workflow", choices=["standard", "parallel", "docs-only", "bugfix", "hotfix", "none"],
+    i.add_argument("--workflow", choices=["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "none"],
                    help="delivery workflow template when the project has none (default: standard; docs-only for doc projects)")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")

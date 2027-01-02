@@ -12,7 +12,7 @@ does not happen.
 
 ## In short
 
-1. **Start from a template.** `cpk_init init` sets one up (`--workflow standard|parallel|docs-only|bugfix|hotfix`).
+1. **Start from a template.** `cpk_init init` sets one up (`--workflow standard|parallel|review-board|docs-only|bugfix|hotfix`).
    The Workflow page of the progress page shows the current file and every template.
 2. **Export and draw.** Export the file from the Workflow page, or `python3 tools/delivery/delivery_flow.py export
    --out my.bpmn`, and edit it in [bpmn.io](https://demo.bpmn.io) or Camunda Modeler.
@@ -34,6 +34,7 @@ does not happen.
 |---|---|
 | `standard` | coder, then the build, code health and security gates, reviewer, CI, the approver |
 | `parallel` | coder and tester at the same time, each in its own branch and files, joined before the same gates, review, CI and approval |
+| `review-board` | coder, then tester, the same gates, then the general reviewer and every reviewer that `roles.yaml` declares without `when`, CI, approval ([example with four reviewers](../examples/03-four-reviewers/README.md)) |
 | `docs-only` | the writer, the knowledge and commit-title gates, review, approval |
 | `bugfix` | tester writes a failing test, then coder fixes the bug, build gate, review, CI |
 | `hotfix` | coder, build and security gates, approval, CI, a second approval to confirm the release (no reviewer) |
@@ -51,7 +52,9 @@ The orchestrator follows the path from the start event along the "passed" and "a
    back along its fail path to the agent it points at, which repairs the joined work (at most `max_rounds` rounds).
 3. **Reviews**: `agent:` steps of read-only roles (reviewer, security-reviewer). With none drawn, the reviewer still
    runs when the task brief requires GT-REVIEW. A drawn reviewer runs on every task; the reviewers that roles.yaml
-   declares come after the drawn ones ([Add a reviewer](configuration.md#add-a-reviewer)).
+   declares come after the drawn ones ([Add a reviewer](configuration.md#add-a-reviewer)). Taking one of those out of
+   the drawing does not switch it off: `check` prints a NOTE and the Workflow page lists it under "Also reviews". To
+   switch it off, change `roles.yaml`.
 4. **CI and approvals**: `ci:` shows the GitHub Actions run of the pushed branch (the orchestrator does not wait for
    it); `approve:` makes the task wait for the approver before the merge.
 

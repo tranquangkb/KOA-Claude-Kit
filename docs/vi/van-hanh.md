@@ -81,7 +81,7 @@ in JSON như `claude -p --output-format json`). Chi tiết: `tools/orchestrator/
 ### Workflow giao việc (BPMN)
 
 `.claude/delivery/WORKFLOW.bpmn` (đường dẫn được bảo vệ) vẽ ai làm gì cho một task: các agent, gate và CI, chỗ người
-duyệt. `cpk_init init` cho dự án chưa có workflow một mẫu (`--workflow standard|parallel|docs-only|bugfix|hotfix`; mặc định
+duyệt. `cpk_init init` cho dự án chưa có workflow một mẫu (`--workflow standard|parallel|review-board|docs-only|bugfix|hotfix`; mặc định
 standard, dự án tài liệu thì docs-only), dựng từ chính vai và gate của dự án.
 
 - **Vẽ:** xuất file từ màn Workflow (hoặc `delivery_flow.py export --out my.bpmn`), sửa bằng bpmn.io hoặc Camunda

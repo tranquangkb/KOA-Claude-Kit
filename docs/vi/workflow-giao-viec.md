@@ -11,7 +11,7 @@ orchestrator không chạy được đều bị từ chối, nên hình vẽ kh�
 
 ## Tóm tắt
 
-1. **Bắt đầu từ một mẫu.** `cpk_init init` tạo sẵn (`--workflow standard|parallel|docs-only|bugfix|hotfix`). Màn
+1. **Bắt đầu từ một mẫu.** `cpk_init init` tạo sẵn (`--workflow standard|parallel|review-board|docs-only|bugfix|hotfix`). Màn
    Workflow của trang tiến độ hiện file hiện tại và mọi mẫu.
 2. **Xuất và vẽ.** Xuất file từ màn Workflow, hoặc `python3 tools/delivery/delivery_flow.py export --out my.bpmn`,
    rồi sửa bằng [bpmn.io](https://demo.bpmn.io) hoặc Camunda Modeler.
@@ -33,6 +33,7 @@ orchestrator không chạy được đều bị từ chối, nên hình vẽ kh�
 |---|---|
 | `standard` | coder, rồi gate build, code health và bảo mật, reviewer, CI, người duyệt |
 | `parallel` | coder và tester cùng lúc, mỗi người một nhánh và một phần file, gộp lại trước cùng các gate, review, CI và duyệt |
+| `review-board` | coder, rồi tester, cùng các gate đó, rồi reviewer chung và mọi reviewer khai trong `roles.yaml` không có `when`, CI, duyệt ([ví dụ bốn reviewer](../../examples/03-four-reviewers/README.vi.md)) |
 | `docs-only` | người viết, gate tri thức và tiêu đề commit, review, duyệt |
 | `bugfix` | tester viết test đang trượt, rồi coder sửa lỗi, gate build, review, CI |
 | `hotfix` | coder, gate build và bảo mật, duyệt, CI, lần duyệt thứ hai để xác nhận phát hành (không có reviewer) |
@@ -50,7 +51,8 @@ Orchestrator đi theo đường từ sự kiện bắt đầu, theo các nhánh 
    theo nhánh trượt về agent mà nhánh đó trỏ tới, agent này sửa phần đã gộp (tối đa `max_rounds` vòng).
 3. **Review**: các bước `agent:` của vai chỉ đọc (reviewer, security-reviewer). Không vẽ review nào thì reviewer vẫn
    chạy khi task brief yêu cầu GT-REVIEW. Reviewer được vẽ thì chạy ở mọi task; các reviewer khai trong roles.yaml chạy
-   sau các vai được vẽ ([Thêm reviewer](cau-hinh.md#thêm-reviewer)).
+   sau các vai được vẽ ([Thêm reviewer](cau-hinh.md#thêm-reviewer)). Xóa một vai như vậy khỏi hình không làm nó ngừng
+   chạy: `check` in dòng NOTE và màn Workflow ghi nó ở mục "Also reviews". Muốn tắt thì sửa `roles.yaml`.
 4. **CI và duyệt**: `ci:` hiện lượt GitHub Actions của nhánh đã đẩy (orchestrator không chờ); `approve:` làm task chờ
    người duyệt trước khi merge.
 

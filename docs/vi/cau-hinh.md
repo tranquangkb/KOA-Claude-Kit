@@ -58,6 +58,7 @@ test, cách ly dữ liệu...), thêm một vai vào `agents` trong `.claude/rol
 - Các reviewer chạy lần lượt trong phiên chỉ đọc; FAIL đầu tiên dừng task nên các vai sau không chạy. Kết quả:
   `evidence/<task>/review.json` (vai đầu) và `review-<vai>.json`. Mỗi vai tốn gần bằng lượt review chung, nên hãy dùng
   `when`.
+- [examples/03-four-reviewers](../../examples/03-four-reviewers/README.vi.md) thêm sẵn bốn reviewer như vậy kèm checklist, sửa lại là dùng.
 - Khai sai (gõ nhầm khóa, `when` không phải danh sách, vai không `read_only`) thì `apply` từ chối, còn orchestrator
   dừng trước khi chạy agent nào.
 

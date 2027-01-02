@@ -9,8 +9,9 @@ trên máy của bạn.
 |---|---|---|
 | [01 Đặt lịch phòng khám](01-docs-only-clinic-booking/README.vi.md) | hai tài liệu, chưa có code | tri thức có nguồn, một mục bị loại vì không có nguồn, stack chọn từ tri thức, code nền Python và React, kế hoạch và bốn task nháp, một đường dẫn mà người làm không được sửa bị đánh dấu |
 | [02 API kho hàng](02-existing-code-inventory-api/README.vi.md) | code Python, test và một tài liệu | tri thức từ code và tài liệu, một chỗ hai nguồn mâu thuẫn, file `.env` không bao giờ bị đọc, lệnh không có thật bị loại, file của bạn không bị đụng, kế hoạch khi có `--plan` |
+| [03 Bốn reviewer](03-four-reviewers/README.vi.md) | dự án đã có Kit | reviewer cho test, kiến trúc, bảo mật và cách ly dữ liệu, thêm chỉ bằng cấu hình, và workflow BPMN vẽ chúng |
 
-Mỗi thư mục ví dụ có:
+Ví dụ 01 và 02 có:
 - `input/`: dự án trước khi cài Kit.
 - `claude-answers/`: câu trả lời của Claude, viết tay cho ví dụ, đúng dạng Claude phải trả về. Script của Kit kiểm
   chúng như câu trả lời thật; ngoài phần này, không có gì trong kết quả được viết tay.
