@@ -146,6 +146,20 @@ def find_transcript(hook: dict, agent_id: str) -> pathlib.Path | None:
     return None
 
 
+def end_cut_off(root: pathlib.Path, task: str) -> None:
+    """Runs of the orchestrator that a crash or a reboot cut off still say "running": the next start ends them."""
+    if not TASK_ID.match(task):
+        return
+    for f in (live_dir(root, task) / "agents").glob("*.json"):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+            if rec.get("status") == "running" and rec.get("source") == "orchestrator":
+                rec.update(status="failed", output="Cut off: the program ended before the agent had answered.")
+                f.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        except (OSError, ValueError, AttributeError):
+            continue
+
+
 def agent_run(root: pathlib.Path, task: str, agent: str, *, run_id: str, status: str, task_text: str = "",
               output: str = "", source: str = "", extra: dict | None = None) -> str:
     """Create or update one agent run file; returns its file name."""

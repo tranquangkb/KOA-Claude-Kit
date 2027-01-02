@@ -5,7 +5,9 @@ after the full test run. Works without GitHub's merge queue (which needs an orga
 
 ## Run
 ```
-python tools/orchestrator/run_task.py T001
+python tools/orchestrator/run_task.py T001            # one task
+python tools/orchestrator/run_task.py T001 --resume   # after a crash
+python tools/orchestrator/run_queue.py run            # all approved tasks, in the order of their dependencies
 ```
 
 ## Steps
@@ -24,7 +26,7 @@ python tools/orchestrator/run_task.py T001
    With the security pack on and sensitive files changed, `security-reviewer` runs too.
    Reviewers declared in `.claude/roles.yaml` (`review`: focus, when) run after the general one when the change touches
    their files; see [Add a reviewer](../../docs/configuration.md#add-a-reviewer).
-7. Review PASS: rebase onto `main`, run all gates again, check every required gate PASSed for this commit, then
+7. Review PASS: rebase onto `main`, run all gates again when `main` had moved, check every required gate PASSed for this commit, then
    `git merge --ff-only`. A task that requires GT-HUMAN waits for the approver.
 With a delivery workflow (`.claude/delivery/WORKFLOW.bpmn`, copied to `evidence/T###/workflow.bpmn` when the task
 starts), steps 3, 4 and 6 follow the drawing: the writing agents run one after another, or one parallel split runs
@@ -37,6 +39,7 @@ approver. See [docs/delivery-workflow.md](../../docs/delivery-workflow.md).
    in `evidence/T###/claude-runs.jsonl`. State is in `state.json`.
 
 ## Errors in unattended runs
+- The usage limit of the account: wait for the reset named in the message (30 minutes when it names none), then go on.
 - No JSON from Claude or an API error: retried once after `RETRY_WAIT` seconds (default 30), then stop.
 - Out of turns (`--max-turns`) or budget (`--max-budget-usd`): counts as a round, continues in the same session.
 - Commands outside the allowed list are refused, not hung; see `denials` in `claude-runs.jsonl` to extend the list.

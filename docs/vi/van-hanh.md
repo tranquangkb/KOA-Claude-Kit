@@ -72,12 +72,36 @@ python3 tools/orchestrator/run_task.py T004
 
 Orchestrator tạo worktree `../wt-T004` trên nhánh `task/T004`, gọi agent của vai `owner` bằng `claude -p` (sandbox
 theo vai nếu bật), chạy gate, trượt thì gửi log cho cùng phiên sửa (tối đa `max_rounds`, mặc định 3), gọi reviewer
-chỉ đọc, gọi security-reviewer khi file đổi chạm phần nhạy cảm, rebase lên `main`, chạy lại toàn bộ gate rồi
-fast-forward. Dừng ở bất kỳ bước nào thì ghi một dòng `OPEN.md` kèm đường dẫn bằng chứng.
+chỉ đọc, gọi security-reviewer khi file đổi chạm phần nhạy cảm, rebase lên `main`, chạy lại toàn bộ gate nếu `main`
+đã đổi, rồi fast-forward. Dừng ở bất kỳ bước nào thì ghi một dòng `OPEN.md` kèm đường dẫn bằng chứng.
 Nếu `../wt-T004` là của dự án khác, worktree là `../<tên thư mục này>-wt-T004`.
 
 Thử luồng không tốn tiền: `CLAUDE_BIN=/đường/dẫn/claude-giả python3 tools/orchestrator/run_task.py T004` (script giả
 in JSON như `claude -p --output-format json`). Chi tiết: `tools/orchestrator/README.md`.
+
+**Sau khi máy tắt hoặc chương trình bị ngắt:** `run_task.py T004 --resume` giữ các bước agent đã xong và những review
+còn đúng với thay đổi. Không có `--resume` thì task bắt đầu lại trong cùng worktree.
+
+**Khi tài khoản Claude hết hạn mức**, task chờ đến giờ có lại rồi tự chạy tiếp; trang tiến độ và terminal ghi rõ giờ đó.
+Đặt `"wait_for_limit": false` trong mục `token` của roles.yaml thì task dừng luôn.
+
+### 4. Chạy nhiều task
+
+```bash
+python3 tools/orchestrator/run_queue.py run
+```
+
+Hàng đợi chạy từng task đã duyệt, mỗi task chỉ chạy khi các task ở dòng `Depends on:` của nó đã được merge. Task nào cũng
+qua đủ gate, review và bước duyệt; hàng đợi không có thêm quyền merge.
+
+- Task chờ người duyệt thì vẫn chờ, các task khác chạy tiếp. Sau khi bạn merge (`git merge --ff-only task/T004`), các task
+  phía sau chạy được: chạy lại lệnh, hoặc chạy với `--wait` để nó tự tiếp tục. Nếu `main` đã đổi trong lúc chờ, hàng đợi
+  rebase task đó và chạy lại gate để bạn vẫn merge được.
+- Task bị chặn thì không tự chạy lại. Hàng đợi dừng khi có hai task bị chặn (`--max-blocked`), hoặc khi lượt chạy đã tốn
+  20 USD (`--budget`, `token.queue_budget_usd`); task đang chạy được làm xong trước.
+- Sau khi máy tắt thì chạy lại đúng lệnh đó: nó tiếp tục từ chỗ dừng.
+- `run_queue.py status` liệt kê mỗi task đang chờ gì; `run_queue.py stop` dừng sau task đang chạy; `--only T001,T004` chỉ
+  chạy các task này.
 
 ### Workflow giao việc (BPMN)
 

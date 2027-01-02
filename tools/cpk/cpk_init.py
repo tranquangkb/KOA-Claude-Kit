@@ -87,7 +87,8 @@ COPY = {
         ".claude/workflows/fix-failing-tests.js",
         "templates/prompts/coder.md", "templates/prompts/repair.md", "templates/prompts/reviewer.md",
         "templates/prompts/security-reviewer.md",
-        "tools/orchestrator/run_task.py", "tools/orchestrator/review_schema.json",
+        "tools/orchestrator/run_task.py", "tools/orchestrator/run_queue.py", "tools/orchestrator/usage_limit.py",
+        "tools/orchestrator/review_schema.json",
         "tools/orchestrator/README.md", ".github/workflows/claude.yml", ".github/dependabot.yml",
     ],
 }
@@ -661,7 +662,8 @@ ROLES_HEADER = """# Project layer: the source of truth for tech stacks, quality 
 #   no "when" = every task. keep_model = true keeps its model when a model profile is applied.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
-#   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
+#   queue_budget_usd per run of run_queue.py (default 20); wait_for_limit: false = stop at the account's usage limit
+#   instead of waiting for its reset. audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
 # sandbox: enabled = Claude Code sandbox for the orchestrator's unattended runs (macOS, Linux, WSL2):
 #   Bash writes only to the role's folders, network only to allowed_domains (package registries). Windows: use WSL2.
 # security_review: the orchestrator calls security-reviewer when changed files match triggers (security pack on).
@@ -1893,7 +1895,15 @@ def do_check(o):
             notes.append(f".claude/roles.yaml cannot be read: {e}")
     if not (target / "kb/knowledge.json").exists():
         notes.append("kb/ has no knowledge yet: run `cpk_init.py start` or the skill /cpk-kb")
-    leftovers = sorted(str(p.relative_to(target)) for p in target.rglob("*.cpk-new"))
+    leftovers = sorted(p.relative_to(target).as_posix() for p in target.rglob("*.cpk-new"))
+    try:
+        written = json.loads((target / ".cpk/generated.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        written = {}
+    for f in (x.removesuffix(".cpk-new") for x in leftovers):
+        if f.startswith("tools/") and f.endswith(".py") and f not in written:
+            missing.append(f"{f}: the project has a file of its own at this path, so the Kit's program that needs it cannot run; "
+                           f"move the project's file, then run upgrade")
     if leftovers:
         notes.append(f"{len(leftovers)} .cpk-new file(s) not merged: " + ", ".join(leftovers[:5]))
 

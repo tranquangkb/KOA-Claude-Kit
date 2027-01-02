@@ -5,6 +5,7 @@ KOA, upgrade, hooks and the orchestrator's checks against them.
   python tools/cpk/selftest.py          # run before releasing a new Kit version or after changing the library
 No network; the gate tools need not be installed. Exits 1 when a case fails.
 """
+import datetime as dt
 import json
 import os
 import pathlib
@@ -290,6 +291,109 @@ def progress_page(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     finally:
         srv.terminate()
         srv.wait(timeout=10)
+
+
+def page_of_running_task(tmp: pathlib.Path) -> None:
+    """A task that runs in a worktree beside the project: the page reads its gate results there; a reviewer's JSON
+    answer, the history sentences and a task merged by hand."""
+    sys.path.insert(0, str(KIT / "tools/status"))
+    import build_status as bs  # noqa: PLC0415
+    import serve  # noqa: PLC0415
+    base = tmp / "wtpage"
+    brief = "---\nid: T001\ntitle: Fix it\nstatus: doing\n---\n# T001\n### Required gates\n- GT-BUILD\n- GT-SEC\n"
+    state = {"max_repair_rounds": 3, "tasks": {"T001": {"status": "waiting_human", "worktree": "../wt-T001"}}}
+    repo = make_repo(base, "proj", {"tasks/T001-fix.md": brief, "OPEN.md": "# Open\n",
+                                    "tools/orchestrator/state.json": json.dumps(state)})
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "chore: init"], repo)
+    wt = base / "wt-T001"
+    sh(["git", "worktree", "add", "-q", str(wt), "-b", "task/T001"], repo)
+    log = "== GT-BUILD: ruff check .\nall good\n-- exit 0 in 2s\n"
+    write(wt, "evidence/T001/summary.md", "## 20260101-120000 sha=abc1234\nGT-BUILD PASS\nGT-SEC FAIL\n")
+    write(wt, "evidence/T001/20260101-120000.log", log)
+    write(wt, "secret.txt", "not evidence\n")
+    write(base, "outside.txt", "outside\n")
+    events = [{"at": "2026-01-01T11:59:00", "kind": "state"}, {"at": "2026-01-01T11:59:05", "kind": "state", "status": "doing"},
+              {"at": "2026-01-01T11:59:10", "kind": "state", "status": "blocked", "blocked_reason": "no tests"},
+              {"at": "2026-01-01T11:59:20", "kind": "agent_start", "agent": "cra-coder"},
+              {"at": "2026-01-01T11:59:30", "kind": "agent_end", "agent": "cra-coder", "result": "failed"},
+              {"at": "2026-01-01T11:59:40", "kind": "gates_start", "quick": False},
+              {"at": "2026-01-01T12:00:10", "kind": "gates_end", "passed": False, "lines": "GT-BUILD PASS\nGT-SEC FAIL\n"}]
+    write(repo, ".cpk/live/T001/events.jsonl", "".join(json.dumps(e) + "\n" for e in events))
+    saved = bs.ROOT, serve.ROOT, serve.workflow_for_task
+    bs.ROOT = serve.ROOT = repo
+    try:
+        runs = serve.gate_runs("T001")
+        gates, count, _ = bs.gates("T001")
+        cards = [t for c in serve.board()["columns"].values() for t in c["tasks"] if t["id"] == "T001"]
+        detail = serve.gate_detail("T001", "20260101-120000.log")
+        ok(len(runs) == 1 and runs[0]["log"] == "20260101-120000.log" and gates == {"GT-BUILD": "PASS", "GT-SEC": "FAIL"}
+           and count == 1 and cards and cards[0]["gates"]["GT-BUILD"] == "PASS" and detail["checks"][0]["exit"] == 0,
+           "the page reads the gate runs and logs of a running task from its worktree")
+        write(wt, "evidence/T001/known.log", "== GT-CLEAN: ruff check .\na.py:1:1: F1 old\n-- exit 1 in 1s\n== GT-CLEAN: compared with main\n"
+              "nothing new\n-- exit 0 in 1s\n== GT-SEC: bandit -r .\n-- exit 1 in 1s\n== GT-SEC: compared with main\n-- exit 1 in 1s\n")
+        ok([(c["tool"], c["result"]) for c in serve.gate_detail("T001", "known.log")["checks"]] == [("ruff", "PASS"), ("bandit", "FAIL")],
+           "a check whose findings main has already is not shown as failed; one with new findings is")
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps(
+            {"tasks": {"T001": {"status": "doing", "worktree": "/etc"}}}), encoding="utf-8")
+        ok(bs.worktree_of("T001") is None and bs.gates("T001")[1] == 0 and serve.gate_runs("T001") == [],
+           "a worktree field that points outside the project's folder is ignored")
+        write(base, "wt-T001-plain/x", "x")
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps(
+            {"tasks": {"T001": {"worktree": "../wt-T001-plain"}}}), encoding="utf-8")
+        ok(bs.worktree_of("T001") is None, "a worktree field that points to a folder that is no worktree is ignored")
+        (repo / "tools/orchestrator/state.json").write_text("{broken", encoding="utf-8")
+        ok(bs.worktree_of("T001") is None and bs.evidence_file("T001", "summary.md") == repo / "evidence/T001/summary.md",
+           "a broken state file does not stop the lookup of an evidence file")
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps(state), encoding="utf-8")
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps({"tasks": {"T001": {"status": "approved"}}, "queue": {
+            "running": "T002", "note": "", "updated": "x", "tasks": [{"id": "T001", "why": "after T002 (doing)"}]},
+            "limit_until": "2027-01-02T15:01+07:00"}), encoding="utf-8")
+        seen = serve.board()
+        ok(seen["columns"]["todo"]["tasks"][0]["waits"] == "after T002 (doing)" and seen["queue"]["running"] == "T002"
+           and seen["queue"]["limit_until"], "the board shows the queue, what a task waits for and the usage limit")
+        (repo / "tools/orchestrator/state.json").write_text('{"tasks": {}, "queue": [1]}', encoding="utf-8")
+        ok(serve.board()["queue"] == {}, "a queue that cannot be read leaves the board as it is")
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps(state), encoding="utf-8")
+        names = {"d1": {"name": "evidence/{task}/{stamp}.log"}, "d2": {"name": "evidence/{task}/../../secret.txt"},
+                 "d3": {"name": "{stamp}"}}
+        serve.workflow_for_task = lambda task: {"model": {"data": names}}
+        got = serve.output_file("T001", "20260101-120000", "evidence/{task}/{stamp}.log")
+        ups = [serve.output_file("T001", "x", "evidence/{task}/../../secret.txt"),
+               serve.output_file("T001", "../outside.txt", "{stamp}")]
+        ok(not got["missing"] and "all good" in got["text"] and all(u["missing"] and not u["text"] for u in ups),
+           "an output file is read from the worktree; paths with ../ out of the two folders are refused")
+        hist = serve.task_detail("T001")["history"]
+        texts = [h["text"] for h in hist]
+        want = [bs.STATUS["doing"][0], bs.STATUS["blocked"][0] + ": no tests", "cra-coder started", "cra-coder failed",
+                "full run", "failed: GT-SEC"]
+        ok(texts == want and hist[-1].get("log") == "20260101-120000.log" and not [h for h in hist if h["kind"] == "gates"],
+           "the history is plain sentences; a gate run and its start/end events are one line with the log link")
+        row = serve.task_detail("T001")["row"]
+        ok(row["label"] == bs.STATUS["waiting_human"][0] and row["tone"] == bs.STATUS["waiting_human"][1],
+           "the task page gets the label and tone of the status")
+        review = {"verdict": "FAIL", "reasons": "\n\nmissing test for X\nsecond line"}
+        s1 = serve.agent_summary({"output": json.dumps(review), "steps": [{"tool": "Bash", "ok": False}]})
+        s2 = serve.agent_summary({"output": "all done, the FAIL case is handled", "steps": []})
+        ok(s1["result"] == "FAIL: missing test for X" and s1["verdict"] == "FAIL" and s1["errors"] == []
+           and s1["error_count"] == 1 and s2["verdict"] == "" and s2["errors"],
+           "a reviewer's JSON answer becomes a verdict and the first reason; other answers keep their lines")
+        sha = sh(["git", "rev-parse", "HEAD"], wt).stdout.strip()
+        write(wt, "change.txt", "x\n")
+        sh(["git", "add", "-A", "change.txt"], wt)
+        sh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "feat: x"], wt)
+        head = sh(["git", "rev-parse", "HEAD"], wt).stdout.strip()
+        before = bs.merged_by_hand({"head_sha": head})
+        sh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "merge", "task/T001"], repo)
+        after = bs.merged_by_hand({"head_sha": head})
+        (repo / "tools/orchestrator/state.json").write_text(json.dumps(
+            {"tasks": {"T001": {"status": "waiting_human", "head_sha": head, "blocked_reason": "wait"}}}), encoding="utf-8")
+        shown = bs.collect()["rows"][0]
+        ok(sha and not before and after and not bs.merged_by_hand({"head_sha": "--all"})
+           and not bs.merged_by_hand({}) and shown["status"] == "merged" and shown["reason"] == "",
+           "a waiting task whose commit a person merged is shown as merged; bad input is never sent to git")
+    finally:
+        bs.ROOT, serve.ROOT, serve.workflow_for_task = saved
 
 
 def parallel_run(tmp: pathlib.Path, rt) -> None:
@@ -1114,6 +1218,151 @@ def existing_project(tmp: pathlib.Path, rt) -> None:
         rt.ROOT = root
 
 
+def task_queue(tmp: pathlib.Path, rt) -> None:
+    """run_queue.py with a fake claude: order by dependency, the usage limit, a crash, a person's merge, a moved main."""
+    if sys.platform.startswith("win"):
+        return
+    import usage_limit  # noqa: PLC0415
+    now = dt.datetime(2027, 1, 2, 12, 0, tzinfo=dt.timezone.utc).timestamp()
+    h = 3600
+    ok([usage_limit.reset_time(x, now) for x in (
+        "success: You've hit your session limit · resets 3pm (UTC)", "Claude usage limit reached|%d" % (now + h),
+        "weekly limit reached, resets Jan 5, 9:30am (UTC)", "You've hit your limit · resets 11am (UTC)", "usage limit reached",
+        "API Error 500", "the rate limiter test fails")]
+       == [now + 3 * h + 60, now + h + 60, now + 69.5 * h + 60, now + 23 * h + 60, now + h / 2, None, None],
+       "a usage limit is recognised, with its reset time; other errors are not taken for one")
+    repo = make_repo(tmp, "queue", {"app/a.txt": "a\n", "check.sh": "! ls app | grep -q bad\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--name", "queue", "--type", "code", "--yes", "--workflow", "none",
+        "--build", "bash check.sh", "--packs", "token"], tmp)
+    taken = make_repo(tmp, "taken", {"app/a.txt": "a\n", "tools/orchestrator/usage_limit.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(taken), "--name", "taken", "--type", "code", "--yes", "--workflow", "none"], tmp)
+    r = sh([sys.executable, str(INIT), "check", "--target", str(taken)], tmp)
+    ok(r.returncode == 1 and "usage_limit.py: the project has a file of its own" in r.stdout
+       and (taken / "tools/orchestrator/usage_limit.py").read_text() == "x = 1\n",
+       f"check fails when a file of the project stands where the Kit's program needs its own ({r.stdout[-300:]})")
+    owner = next(a["name"] for a in load_roles(repo)["agents"] if not a.get("read_only") and a["name"] != "tester")
+
+    def brief(tid, needs="nothing", gates=("GT-BUILD", "GT-REVIEW"), status="approved"):
+        write(repo, f"tasks/{tid}-x.md", f"---\nid: {tid}\ntitle: Task {tid}\nstatus: {status}\nowner: {owner}\n---\n\n## Objective\nx\n\n"
+              "## Lifecycle phases\nM1\n\n## Scope\n- Allowed: app/\n- Forbidden: none\n\n## Evidence\n- none\n\n## Workflow\n1. x\n\n"
+              f"## Deliverables\n- app/{tid}.txt\n\n## Acceptance\n### Required gates\n" + "".join(f"- {g}\n" for g in gates)
+              + f"### Pass conditions\n- x\n\n## When needed\n- Depends on: {needs}\n")
+    roles = load_roles(repo)
+    next(a for a in roles["agents"] if a["name"] == owner)["write"] = ["app/**"]
+    roles["sandbox"] = {"enabled": False}
+    write(repo, ".claude/roles.yaml", json.dumps(roles, indent=2) + "\n")
+    write(repo, "tools/orchestrator/state.json", '{"tasks": {}}\n')
+    brief("T001", "T002")
+    brief("T002")
+    brief("T003", gates=("GT-BUILD", "GT-REVIEW", "GT-HUMAN"))
+    brief("T004", "T003")
+    brief("T005", status="draft")
+    brief("T006", "T005")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: start"], repo)
+    log = tmp / "queue-calls"
+    fake = tmp / "queue-claude"
+    fake.write_text(f"#!{sys.executable}\n" + """import json, os, pathlib, re, subprocess, sys, time
+a = sys.argv[1:]
+task, agent = os.environ["CPK_TASK"], a[a.index("--agent") + 1]
+log = pathlib.Path(os.environ["FAKE_LOG"])
+mode = pathlib.Path(str(log) + "." + task)
+m = mode.read_text() if mode.exists() else ""
+def out(**k):
+    print(json.dumps({"subtype": "success", "is_error": False, "result": "ok", "session_id": "s-" + task, "total_cost_usd": 0.5,
+                      "usage": {"output_tokens": 5}, **k}))
+    sys.exit(0)
+with open(log, "a") as f:
+    f.write(f"{task} {'review' if '--json-schema' in a else 'write'}{' resume' if '--resume' in a else ''} {m}\\n")
+if m == "limit":
+    mode.write_text("")
+    out(is_error=True, result="Claude usage limit reached|%d" % time.time())
+if "--json-schema" in a:
+    if m == "crash in review":
+        mode.write_text("")
+        os.kill(os.getppid(), 9)
+        sys.exit(1)
+    out(structured_output={"verdict": "PASS", "reasons": "fine"})
+if os.environ.get("CPK_HOOK_PROBE"):
+    pathlib.Path(os.environ["CPK_HOOK_PROBE"]).touch()
+pathlib.Path("app", ("bad-" if m == "bad" else "") + task + ".txt").write_text("x\\n")
+subprocess.run(["git", "add", "app"]); subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "feat: " + task])
+out()
+""")
+    fake.chmod(0o755)
+    env = {"CLAUDE_BIN": str(fake), "FAKE_LOG": str(log), "RETRY_WAIT": "0", "LIMIT_MARGIN": "1", "CPK_TASK": "", "BASE_REF": ""}
+
+    def mode(tid, m):
+        pathlib.Path(f"{log}.{tid}").write_text(m)
+
+    def queue(*args):
+        r = sh([sys.executable, "tools/orchestrator/run_queue.py", *args], repo, env=env)
+        st = json.loads((repo / "tools/orchestrator/state.json").read_text(encoding="utf-8"))
+        calls = log.read_text().splitlines() if log.exists() else []
+        log.unlink(missing_ok=True)
+        return r, st, [c.strip() for c in calls]
+
+    mode("T002", "limit")
+    r, st, calls = queue("run")
+    status = {k: v["status"] for k, v in st["tasks"].items()}
+    ok(calls == ["T002 write limit", "T002 write resume", "T002 review", "T001 write", "T001 review", "T003 write", "T003 review"]
+       and status == {"T002": "merged", "T001": "merged", "T003": "waiting_human"} and "limit_until" not in st,
+       f"the queue runs a task after the one it depends on, waits at the usage limit and goes on in the session ({calls}, {status}, {r.stderr[-300:]})")
+    ok("T004  approved" in r.stdout and "after T003 (waiting_human)" in r.stdout and "the brief is 'draft'" in r.stdout
+       and {q["id"]: q["why"] for q in st["queue"]["tasks"]}["T006"] == "after T005 (draft)",
+       f"it says what each task that cannot run waits for ({r.stdout[-700:]})")
+    ok("| waiting for " in next(ln for ln in (repo / "OPEN.md").read_text().splitlines() if ln.startswith("| O-T003")),
+       "a task for the approver is asked about in OPEN.md")
+    # main moves while T003 waits: a rebase and the gates again, no agent and no review is paid for twice
+    write(repo, "other.txt", "x\n")
+    sh(["git", "add", "other.txt"], repo)
+    sh(["git", "commit", "-qm", "chore: main moves"], repo)
+    r, st, calls = queue("run")
+    ok(calls == [] and st["tasks"]["T003"]["status"] == "waiting_human"
+       and sh(["git", "merge-base", "--is-ancestor", "main", "task/T003"], repo).returncode == 0,
+       f"a waiting task is rebased when main moved and keeps its review ({calls}, {r.stdout[-400:]}, {r.stderr[-300:]})")
+    sh(["git", "merge", "--ff-only", "task/T003"], repo)  # the person's step
+    mode("T004", "crash in review")
+    r, st, calls = queue("run")
+    ok(calls == ["T004 write crash in review", "T004 review crash in review", "T004 review"]
+       and [st["tasks"][x]["status"] for x in ("T003", "T004")] == ["merged", "merged"]
+       and "| done |" in next(ln for ln in (repo / "OPEN.md").read_text().splitlines() if ln.startswith("| O-T003")),
+       f"after the person's merge the task behind it runs; cut off in the review, it goes on there and does not write again "
+       f"({calls}, {r.stdout[-300:]}, {r.stderr[-300:]})")
+    records = [json.loads(f.read_text(encoding="utf-8")) for f in (repo / ".cpk/live/T004/agents").glob("*.json")]
+    ok(len(records) == 3 and not [x for x in records if x["status"] == "running"], "an agent run that was cut off does not stay 'running' on the page")
+    # a computer that was switched off: the state says "doing", no process is there
+    brief("T005")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: T005"], repo)
+    sh(["git", "worktree", "add", "-q", str(tmp / "wt-T005"), "-b", "task/T005", "main"], repo)
+    write(tmp / "wt-T005", "app/T005.txt", "x\n")
+    sh(["git", "add", "-A"], tmp / "wt-T005")
+    sh(["git", "commit", "-qm", "feat: T005"], tmp / "wt-T005")
+    st["tasks"]["T005"] = {"status": "doing", "branch": "task/T005", "worktree": str(tmp / "wt-T005"), "steps_done": {"owner": "s-T005"}}
+    write(repo, "tools/orchestrator/state.json", json.dumps(st) + "\n")
+    r, st, calls = queue("run", "--only", "T005")
+    ok(calls == ["T005 review"] and st["tasks"]["T005"]["status"] == "merged", f"after a reboot a task goes on after its last finished step ({calls}, {r.stderr[-300:]})")
+    # blocked tasks
+    for tid in ("T007", "T008", "T009"):
+        brief(tid)
+        mode(tid, "bad")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: more"], repo)
+    r, st, calls = queue("run", "--only", "T007,T008,T009")
+    ok(r.returncode == 1 and [st["tasks"].get(x, {}).get("status") for x in ("T007", "T008", "T009")] == ["blocked", "blocked", None]
+       and calls.count("T007 write resume bad") == 2 and "Gates failed 3 rounds" in r.stderr and "a person looks first" in r.stdout,
+       f"a task gets its repair rounds, and after two blocked tasks the queue ends ({calls}, {r.stdout[-300:]})")
+    r, st, calls = queue("run", "--only", "T007,T009", "--budget", "0")
+    ok(calls == [] and "--budget" in r.stdout, "no task starts above the budget of the run")
+    with rt.only_one("selftest") as a, rt.only_one("selftest") as b:
+        ok(a and not b, "a second run of the orchestrator in the same project is refused")
+    brief("T007", "T009")
+    brief("T009", "T007")
+    r, st, calls = queue("run")
+    ok(r.returncode != 0 and "T007 -> T009 -> T007" in r.stderr and not calls, "tasks that depend on each other in a circle are named")
+
+
 def four_reviewers(tmp: pathlib.Path) -> None:
     """examples/03-four-reviewers: configuration only, and the Kit takes it."""
     ex = KIT / "examples/03-four-reviewers"
@@ -1276,6 +1525,7 @@ def main() -> int:
             ok((mono / rel).exists(), f"{rel} exists")
         ok(sh(["bash", "-n", "gates/run_gates.sh"], mono).returncode == 0, "gates/run_gates.sh is valid bash")
         progress_page(tmp, mono)
+        page_of_running_task(tmp)
         delivery_workflow(tmp, mono)
         propose_workflow(tmp)
         s = json.loads((mono / ".claude/settings.json").read_text())
@@ -1468,6 +1718,7 @@ def main() -> int:
         four_reviewers(tmp)
         existing_project(tmp, rt)
         history_complete(tmp)
+        task_queue(tmp, rt)
         describe_roles(tmp)
         redraw_workflow(tmp)
         setup_with_ai(tmp)

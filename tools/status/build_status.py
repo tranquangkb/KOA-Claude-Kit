@@ -21,6 +21,7 @@ import html
 import json
 import pathlib
 import re
+import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 def _project_name() -> str:
@@ -43,6 +44,9 @@ STATUS = {
 }
 
 
+HEAD_SHA = re.compile(r"[0-9a-fA-F]{7,64}")
+
+
 def read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
@@ -63,9 +67,44 @@ def tasks() -> dict[str, dict]:
     return out
 
 
+def worktree_of(tid: str) -> pathlib.Path | None:
+    """The worktree of a running task from state.json, only when it is a sibling folder of ROOT named *wt-<task>
+    with a .git file; else None. Never raises."""
+    try:
+        state = json.loads(read(ROOT / "tools/orchestrator/state.json") or "{}")
+        path = pathlib.Path(state["tasks"][tid]["worktree"])
+        path = (path if path.is_absolute() else ROOT / path).resolve()
+        root = ROOT.resolve()
+        if path != root and path.parent == root.parent and path.name.endswith(f"wt-{tid}") and (path / ".git").is_file():
+            return path
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def evidence_file(tid: str, name: str) -> pathlib.Path:
+    """One file of evidence/<task>/: in the task's worktree when it is there, else in the main checkout."""
+    wt = worktree_of(tid)
+    if wt and (wt / "evidence" / tid / name).is_file():
+        return wt / "evidence" / tid / name
+    return ROOT / "evidence" / tid / name
+
+
+def merged_by_hand(task_state: dict) -> bool:
+    """True when the task's head commit is already in main (a person merged it); False on any error."""
+    sha = task_state.get("head_sha") if isinstance(task_state, dict) else None
+    if not isinstance(sha, str) or not HEAD_SHA.fullmatch(sha):
+        return False
+    try:
+        r = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "main"], cwd=ROOT, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
 def gates(tid: str) -> tuple[dict[str, str], int, str]:
     """Gate results of the latest run, the number of runs and the code commit that run checked."""
-    text = read(ROOT / "evidence" / tid / "summary.md")
+    text = read(evidence_file(tid, "summary.md"))
     heads = re.findall(r"^## .*?(?:sha=(\S+))?$", text, flags=re.M)
     runs = re.split(r"^## .+$", text, flags=re.M)[1:]
     if not runs:
@@ -83,16 +122,21 @@ def brief_gates(fname: str) -> list[str]:
 
 def review(tid: str) -> dict:
     """The task's review: the first one that is not PASS among review.json and the other reviewers of the same commit
-    (review-<role>.json), else review.json."""
-    def load(f: pathlib.Path) -> dict:
+    (review-<role>.json), else review.json. A file of the main checkout wins over the one in the worktree."""
+    def load(f: pathlib.Path | None) -> dict:
         try:
-            return json.loads(read(f) or "{}")
+            return json.loads(read(f) or "{}") if f else {}
         except json.JSONDecodeError:
             return {"verdict": "?"}
-    folder = ROOT / "evidence" / tid
-    main = load(folder / "review.json")
-    for f in sorted(folder.glob("review-*.json")):
-        other = load(f)
+    wt = worktree_of(tid)
+    found: dict[str, pathlib.Path] = {}
+    for folder in ([wt / "evidence" / tid] if wt else []) + [ROOT / "evidence" / tid]:
+        for f in folder.glob("review*.json"):
+            if f.name == "review.json" or f.name.startswith("review-"):
+                found[f.name] = f
+    main = load(found.get("review.json"))
+    for name in sorted(n for n in found if n != "review.json"):
+        other = load(found[name])
         if other.get("verdict") != "PASS" and other.get("reviewed_sha") == main.get("reviewed_sha"):
             return {"verdict": "?", **other} if main.get("verdict") == "PASS" else main
     return main
@@ -131,6 +175,10 @@ def collect() -> dict:
         g, gate_runs, gated_sha = gates(tid)
         rv = review(tid)
         head = o.get("head_sha", "")
+        status = o.get("status") or b.get("status") or "draft"
+        reason = o.get("blocked_reason", "")
+        if status == "waiting_human" and merged_by_hand(o):
+            status, reason = "merged", ""
         # A required gate without a result: NOT_RUN. A result bound to another commit than the current code: STALE.
         shown: dict[str, str] = {}
         wanted = [x for x in brief_gates(b.get("file", "")) if x not in ("GT-IN", "GT-HUMAN", "GT-REVIEW")]
@@ -146,11 +194,11 @@ def collect() -> dict:
             verdict = "NOT_RUN"
         rows.append({
             "id": tid, "title": b.get("title", ""),
-            "status": o.get("status") or b.get("status") or "draft",
+            "status": status,
             "rounds": o.get("rounds", 0), "max_rounds": state.get("max_repair_rounds", 3),
             "gates": shown, "gate_runs": gate_runs,
             "review": verdict,
-            "reason": o.get("blocked_reason", ""),
+            "reason": reason,
             "usd": cost.get(tid, {}).get("usd", 0.0), "minutes": cost.get(tid, {}).get("minutes", 0.0),
             "tokens": cost.get(tid, {}).get("tokens", 0), "by_agent": cost.get(tid, {}).get("by_agent", {}),
         })
@@ -226,7 +274,7 @@ def page(data: dict) -> str:
     <dt>Repair rounds</dt><dd>{e(rounds)}</dd>
     <dt>Review</dt><dd>{review_cell(r["review"])}</dd>
     <dt>Cost</dt><dd>{r["usd"]:.2f} USD · {fmt_tok(r["tokens"])} tokens · {r["minutes"]:.0f} min</dd>
-    <dt>Theo vai</dt><dd>{e(", ".join(f"{a} {v['usd']:.2f} USD ({fmt_tok(v['tokens'])})" for a, v in sorted(r["by_agent"].items(), key=lambda x: -x[1]["usd"])) or "-")}</dd>
+    <dt>By role</dt><dd>{e(", ".join(f"{a} {v['usd']:.2f} USD ({fmt_tok(v['tokens'])})" for a, v in sorted(r["by_agent"].items(), key=lambda x: -x[1]["usd"])) or "-")}</dd>
   </dl>
   {f'<p class="reason">{e(r["reason"])}</p>' if r["reason"] else ""}
 </article>""")
@@ -239,7 +287,7 @@ def page(data: dict) -> str:
     summary = " · ".join(f"{STATUS.get(k, (k,))[0]}: {v}" for k, v in sorted(counts.items(), key=lambda kv: list(STATUS).index(kv[0]) if kv[0] in STATUS else 99))
 
     return f"""<!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(PROJECT)} · status</title>
 <style>
