@@ -18,7 +18,7 @@ Outside that scope, and in every protected path of `.claude/protected-paths.txt`
 
 The gate runs these check commands; call them through `bash gates/run_gates.sh` (step 3), not by typing the chain
 (only commands in your role's allowed list run, e.g. a single test file):
-- `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/kb,tools/koa,examples . && python3 tools/cpk/selftest.py`
+- `ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples . && python3 tools/cpk/selftest.py`
 
 1. Read the task brief in `tasks/`, the knowledge items it cites in `kb/`, `state/STATE.md` and `state/TRIED.md`.
 2. Follow the Workflow section; write one line per idea tried in `state/TRIED.md`.

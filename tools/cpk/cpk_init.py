@@ -76,7 +76,7 @@ COPY = {
         "state/README.md", "tools/status/build_status.py", "tools/cpk/cpk_init.py",
         "tools/status/serve.py", "tools/status/live.py", "tools/status/redact.py", "tools/status/catalog.py",
         "tools/status/web/",
-        ".claude/hooks/log_agent.py", "tools/delivery/delivery_flow.py", "templates/workflows/",
+        ".claude/hooks/log_agent.py", "tools/delivery/delivery_flow.py", "tools/delivery/propose.py", "templates/workflows/",
         "gates/koa-gate-map.yaml",
     ],
     "code": [
@@ -481,6 +481,7 @@ def build_roles(o, stacks: list[dict], packs: list[str]) -> dict:
                           "stacks": ids, "write": [], "tools": list(READ_ONLY_TOOLS) + ["Bash"],
                           "model": "opus", "effort": "high", "max_turns": 20,
                           "allow": ["git diff *", "git log *", "git show *"], "read_only": True}
+    agents["workflow-reviewer"] = workflow_reviewer(ids)
     for pid in packs:
         pa = pack_agent(pid, ids)
         if pa:
@@ -761,6 +762,21 @@ Check in this order:
 5. Gate evidence belongs to the current commit (not STALE).{chr(10) + "6. Your focus: " + ag["review"]["focus"].strip() if "review" in ag else ""}
 
 Return PASS or FAIL with a list of issues (file:line, severity, suggested fix)."""
+        elif ag["name"] == "workflow-reviewer":
+            body = """You review a delivery workflow drawing (BPMN) before a person proposes it in a pull request. You read;
+you edit no file and run no command. The prompt gives the drawing's plan, the problems the rule check found, the
+project's gates and CI jobs, its roles, and the gates and CI steps the drawing uses that do not exist yet.
+
+1. Find gaps and risks: no review or approval step, writing agents without a gate after them, parallel branches whose
+   scopes may still touch the same files (shared folders, lock files, generated files), a missing repair path, a cost
+   that looks high for the work.
+2. For each gate the drawing uses that does not exist, propose a gate: a name GT-NAME, what it checks, its commands
+   as `need <tool> && <tool> <arguments>` for a stack or `common`, when it runs, whether CI runs it, and the pinned
+   pip or npm packages CI installs. Use only tools you can name with a version. Never download or pipe a script.
+3. A CI step that is no job of the project's CI cannot be created: explain it as a manual suggestion.
+4. Anything else worth doing that the rules do not allow you to propose goes into manual suggestions.
+
+Answer only with the JSON the schema asks for. Be short: one line per finding."""
         elif ro:
             focus = f"\n\nYour focus: {ag['review']['focus'].strip()}\n" if "review" in ag else ""
             body = f"""You check; you edit no file. Stack: {st_names}. Follow {rules}.{focus}
@@ -845,6 +861,16 @@ def gate_specs(roles: dict) -> list[dict]:
                 items += [(sid, in_root(stacks[sid], [c])) for c in extra]
         add(g["name"], items, PACKS[pid]["description"], quick=not g.get("full_only", True),
             on_demand=g.get("on_demand", False), ci=g.get("ci", not g.get("on_demand", False)))
+    # Gates a project adds itself (roles.yaml custom_gates), e.g. from a reviewed delivery workflow
+    # (tools/delivery/propose.py). run: [{stack, command}]; when: every | full | task; ci: true | false.
+    taken = {s["name"] for s in specs} | {"GT-IN", "GT-GUARD", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN"}
+    for g in roles.get("custom_gates", []):
+        if g.get("name") in taken:
+            continue
+        items = [(r.get("stack", "common"), r["command"]) for r in g.get("run", []) if r.get("command")]
+        when = g.get("when", "every")
+        add(g["name"], items, g.get("what", "a gate the project added"), quick=when == "every",
+            on_demand=when == "task", ci=bool(g.get("ci", when != "task")))
     return specs
 
 
@@ -1414,6 +1440,14 @@ def migrate_layout(target: pathlib.Path, report: dict, dry: bool) -> list[str]:
     return moved
 
 
+def workflow_reviewer(ids: list[str]) -> dict:
+    """The read-only role tools/delivery/propose.py calls once per proposed delivery workflow."""
+    return {"name": "workflow-reviewer",
+            "description": "Reviews a delivery workflow drawing before a person proposes it; read-only, no Bash.",
+            "stacks": list(ids), "write": [], "tools": list(READ_ONLY_TOOLS), "model": "sonnet", "effort": "medium",
+            "max_turns": 8, "allow": [], "read_only": True}
+
+
 def do_apply(o):
     """Regenerate the Kit layer from .claude/roles.yaml; add stacks newly found in the repo. Project files untouched."""
     target = pathlib.Path(o.target).resolve()
@@ -1439,6 +1473,12 @@ def do_apply(o):
                 if pa and pa["name"] not in {a["name"] for a in roles["agents"]}:
                     roles["agents"].append(pa)
                 changed.append(f"pack {pid}")
+    if "workflow-reviewer" not in {a["name"] for a in roles["agents"]}:  # added in 0.8: older projects get it here
+        wr = workflow_reviewer([s["id"] for s in roles["stack"]])
+        if roles.get("models", {}).get("profile") in models.PROFILES:
+            models.apply_profile([wr], roles["models"]["profile"])
+        roles["agents"].append(wr)
+        changed.append("role workflow-reviewer")
     if not o.no_detect:
         found = detect_stacks(target)
         make_skeletons(target, [f for f in found if f["id"] not in {s["id"] for s in roles["stack"]}], report, o.dry_run)

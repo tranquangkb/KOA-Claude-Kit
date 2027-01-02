@@ -22,6 +22,8 @@ orchestrator không chạy được đều bị từ chối, nên hình vẽ kh�
    gõ `yes`. File còn lỗi bị từ chối, không đổi gì. Bản cũ được giữ trong `.claude/delivery/versions/` và một dòng
    được ghi vào `.claude/delivery/APPROVALS.md`. Claude không chạy được lệnh này: hook chặn nó và chặn mọi lần ghi vào
    `.claude/delivery/`.
+   Hoặc, khi hình vẽ cần gate mới: `python3 tools/delivery/propose.py my.bpmn --by "Tên"` cho một agent review hình vẽ
+   và soạn workflow, gate và CI thành một pull request ([bên dưới](#agent-review-và-một-pull-request)).
 5. **Task.** Khi bắt đầu, task chép workflow vào `evidence/<task>/workflow.bpmn` và giữ bản đó tới cuối. Bản mới chỉ
    áp dụng cho task mới.
 
@@ -117,6 +119,38 @@ Hình vẽ chỉ dùng được gate và job CI đã có:
   đổi được bảo vệ. Workflow không bao giờ sửa ci.yml.
 
 Màn Gates của trang tiến độ liệt kê mọi gate và job CI dự án đang có, kèm lệnh.
+
+## Agent review và một pull request
+
+`propose.py` dùng khi hình vẽ cần gate chưa có, hoặc khi bạn muốn có thêm một lượt xem. Người chạy lệnh ở terminal;
+hook chặn Claude chạy lệnh này.
+
+```
+python3 tools/delivery/propose.py my.bpmn --by "Tên"      # hỏi trước khi review và trước khi đẩy nhánh
+python3 tools/delivery/propose.py my.bpmn --by "Tên" --no-review   # không tốn token
+```
+
+1. **Kiểm luật** (không tốn token). Gate và bước CI hình vẽ dùng mà dự án chưa có được liệt kê là cần tạo. Lỗi khác
+   thì dừng ở đây, không đổi gì.
+2. **Review** (bước duy nhất tốn token, một lần mỗi lần chạy). Vai `workflow-reviewer` đọc kế hoạch, chỉ ra chỗ thiếu
+   và rủi ro (không có review hay duyệt, nhánh song song có thể sửa cùng file, thiếu đường sửa lỗi, chi phí cao) và đề
+   xuất từng gate còn thiếu: lệnh, khi nào chạy, CI có chạy không và gói CI cần cài (đã ghim phiên bản). Vai này chỉ
+   đọc: không Bash, không sửa file. Trước khi chạy, lệnh cho biết một lượt review tốn bao nhiêu, theo các lượt trước
+   trong `state/effort.csv`.
+3. **Kiểm an toàn** (không tốn token). Lệnh gate đề xuất phải có dạng `need <tool> && <tool> <tham số>`: không tải
+   file, không pipe, không chuyển hướng, không thay lệnh, không đường dẫn ra ngoài repo, không biến nào ngoài `$OUT` và
+   `$PYTHON`. CI chỉ cài gói đã ghim phiên bản (`pip name==1.2.3`, `npm name@1.2.3`). Tên `step:` trong hình phải là
+   chương trình mà lệnh chạy. Mọi thứ khác, và mọi bước CI không phải job có sẵn của CI Kit, được ghi vào báo cáo là
+   việc làm tay.
+4. **Một nhánh** `workflow/<version>` chứa toàn bộ thay đổi: gate trong `.claude/roles.yaml` (`custom_gates`),
+   `gates/gates.yaml`, `gates/run_gates.sh` và `.github/workflows/ci.yml` sinh lại bằng bộ tạo của Kit (action ghim
+   theo commit, quyền chỉ đọc, không secret), workflow và phiên bản của nó, một dòng trong `APPROVALS.md`, và báo cáo
+   trong `.claude/delivery/reviews/<version>.md`. Nhánh phải qua `delivery_flow.py verify`.
+5. **Pull request** lấy báo cáo làm mô tả. Lệnh không bao giờ merge. Người duyệt đọc, gắn nhãn
+   `protected-change-approved` và merge; từ đó task mới dùng workflow, gate và CI cùng lúc, task đang chạy giữ bản cũ.
+
+Màn Workflow hiện lượt review gần nhất: phát hiện, gate mới, việc làm tay và chi phí. Dự án cài trước bản này nhận vai
+mới bằng `python3 tools/cpk/cpk_init.py apply --target .`.
 
 ## Khi gate hoặc CI thay đổi
 

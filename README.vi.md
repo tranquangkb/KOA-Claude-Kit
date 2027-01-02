@@ -108,7 +108,7 @@ cập nhật 5 giây một lần:
   tìm thấy; mỗi job CI trong `ci.yml` kèm các bước, gate và artifact. Gate không chạy ghi "not run" kèm lý do.
 - **Workflow:** workflow giao việc của dự án (`.claude/delivery/WORKFLOW.bpmn`) kèm các phiên bản và lần duyệt, năm
   mẫu, nút xuất file cho bpmn.io hoặc Camunda, kiểm một file bạn chọn, orchestrator sẽ chạy gì (agent lần lượt hay
-  song song) và một lượt tốn bao nhiêu. Nhập phiên bản mới là lệnh của người duyệt ở terminal; mỗi task giữ phiên bản
+  song song) và một lượt tốn bao nhiêu. Nhập phiên bản mới là lệnh của người duyệt ở terminal, hoặc `tools/delivery/propose.py` cho một agent review hình vẽ rồi gói workflow, gate mới và CI vào một pull request; mỗi task giữ phiên bản
   lúc nó bắt đầu. Cách vẽ: [docs/vi/workflow-giao-viec.md](docs/vi/workflow-giao-viec.md).
 - **Gates:** mọi gate theo thứ tự chạy, chạy khi nào, job CI nào chạy nó, lệnh theo từng stack và file nó ghi ra, đọc
   từ `gates/` và `.github/workflows/ci.yml`.

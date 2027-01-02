@@ -13,6 +13,10 @@ import json
 import re
 
 
+PIP_PIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[0-9][A-Za-z0-9.]*$")
+NPM_PIN = re.compile(r"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
+
+
 def _action(pins: dict, name: str) -> str:
     p = pins.get("actions", {}).get(name)
     return f"{name}@{p['sha']} # {p['tag']}" if p else f"{name}@main # TODO: pin a version"
@@ -156,6 +160,18 @@ def gen_ci(roles: dict, specs: list[dict], lib: dict) -> dict[str, str]:
     if "trivy" in alltext:
         L += _step_uses(pins, {"uses": "aquasecurity/setup-trivy", "with": {"version": tools.get("trivy", "latest"), "cache": True}},
                         ".", "", "      ")
+    custom = [g for g in roles.get("custom_gates", []) if g.get("ci", g.get("when") != "task")]
+    for g in custom:  # tools a custom gate needs in CI: pinned pip or npm packages only (checked here and in propose.py)
+        inst = g.get("ci_install", {})
+        bad = [p for p in inst.get("pip", []) if not PIP_PIN.match(p)] + [p for p in inst.get("npm", []) if not NPM_PIN.match(p)]
+        if bad:
+            raise ValueError(f"{g.get('name')}: ci_install packages must be pinned (pip name==1.2.3, npm name@1.2.3): {bad}")
+        if inst.get("pip"):
+            installs.append("pip install " + " ".join(inst["pip"]))
+        if inst.get("npm"):
+            installs.append("npm install -g " + " ".join(inst["npm"]))
+    if any(g.get("ci_install", {}).get("npm") for g in custom) and "npx" not in alltext:
+        L += _step_uses(pins, {"uses": "actions/setup-node", "with": {"node-version": "22"}}, ".", "", "      ")
     if installs:
         L += _run("\n".join(installs), "      ", "Install shared tools")
     L += _run(f"bash gates/run_gates.sh --task ci-common --stacks common --only {common_gates}", "      ", "Shared gates")

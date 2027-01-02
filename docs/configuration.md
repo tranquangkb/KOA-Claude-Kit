@@ -33,6 +33,7 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 | `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |
 | `shared_write`, `enforce`, `humans` | files every role may edit; hook mode; approver, merger, report recipient |
 | `models` | model profile and whether the approver confirmed it ([Model per role](operations.md#model-per-role)) |
+| `custom_gates` | gates the project adds itself: `name`, `what`, `run` (`stack`, `command`), `when` (every, full, task), `ci`, `ci_install` (pinned `pip` or `npm` packages); written by [propose.py](delivery-workflow.md#an-agent-review-and-one-pull-request), generated into `gates/` and CI |
 
 Run `apply` after a change (for models, `cpk_init.py models` does both). Examples: switch the tester's model to sonnet, allow one more command for a role, add a
 folder a role may edit, turn off the sandbox.
