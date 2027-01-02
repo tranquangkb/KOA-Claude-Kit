@@ -119,6 +119,15 @@ python3 tools/cpk/cpk_init.py init --target ../du-an --name du-an --type code \
 Kit **không bao giờ ghi đè** file dự án: file đã có mà khác thì nhận `<tên>.cpk-new` bên cạnh để gộp tay. Sau init: tìm
 `TODO` trong `CLAUDE.md` và `.claude/rules/project/`, gộp các file `.cpk-new`, chạy `check`.
 
+**Dự án đã có CI và linter riêng:**
+
+- `.github/workflows/ci.yml` của bạn được giữ nguyên. Workflow giao việc tạo lúc cài sẽ vẽ các job của bạn; gate của
+  Kit chưa chạy trong CI của bạn cho tới khi bạn thêm job (bản đề xuất ở `ci.yml.cpk-new`).
+- Script Python của Kit có sẵn `# ruff: noqa`, `# fmt: off`, `# mypy: ignore-errors` ở đầu file nên linter của bạn bỏ
+  qua đúng các file đó. Linter khác (Flake8, Pylint, ESLint) cần tự loại trừ.
+- Kit không đưa file cấu hình lồng vào dự án: code nền nằm lại trong Kit và `start` đọc ở đó.
+- Không muốn có workflow giao việc: dùng `--workflow none`, hoặc xóa `.claude/delivery/`; `apply` và `upgrade` không tạo lại.
+
 ### Dự án đã có Kit
 
 ```bash

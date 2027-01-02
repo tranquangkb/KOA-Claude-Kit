@@ -112,9 +112,11 @@ def ci_jobs(root: pathlib.Path) -> list[str] | None:
     f = root / ".github/workflows/ci.yml"
     if not f.is_file():
         return None
-    text = f.read_text(encoding="utf-8")
-    body = text.split("\njobs:", 1)[1] if "\njobs:" in text else ""
-    return re.findall(r"^  ([\w-]+):\s*$", body, re.M)
+    text = "\n" + f.read_text(encoding="utf-8")
+    m = re.search(r"\njobs:[ \t]*(?:#[^\n]*)?\n((?:[ \t]+[^\n]*\n|[ \t]*(?:#[^\n]*)?\n)*)", text + "\n")
+    body = m.group(1) if m else ""
+    first = re.search(r"^([ \t]+)[\w-]+:", body, re.M)  # a project's own file may indent by more than two spaces
+    return re.findall(rf"^{first.group(1)}([\w-]+):[ \t]*(?:#.*)?$", body, re.M) if first else []
 
 
 def gates(root: pathlib.Path) -> dict[str, list[str]]:
@@ -536,11 +538,19 @@ def template(name: str, root: pathlib.Path = pathlib.Path(".")) -> str:
             + [("approve", person, "Approve the merge"), ("ci", "CI", "Run the pipeline"), ("approve", person, "Confirm the release")]
     else:
         raise SystemExit(f"no template {name!r}; templates: {', '.join(TEMPLATES)}")
-    return build(name, seq, gl, person, coder)
+    jobs = ci_jobs(root)
+    if not jobs:
+        seq = [s for s in seq if s[0] != "ci"]  # no CI workflow, so no CI step to draw
+    return build(name, seq, gl, person, coder, jobs)
 
 
-def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, coder: str) -> str:
-    """BPMN XML with lanes, gateways after gates, CI and approvals (fail goes back to the first agent), and a diagram."""
+KIT_CI = [("changes", "Find changed stacks", "artifact:changes"), ("stack", "Run stack gates", "artifact:evidence-{stack}"),
+          ("common", "Run shared gates", "artifact:evidence-common"), ("summary", "Collect the results", "artifact:summary")]
+
+
+def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, coder: str, jobs: list[str] | None = None) -> str:
+    """BPMN XML with lanes, gateways after gates, CI and approvals (fail goes back to the first agent), and a diagram.
+    jobs: the jobs of the project's ci.yml; a project with its own CI gets its own jobs drawn, not the Kit's."""
     lane_of = {"agent": None, "gate": "orchestrator", "ci": "ci", "approve": person}
     lanes: list[str] = []
     for p, ref, _ in seq:
@@ -615,8 +625,8 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
                         progs.append(pr)
             items = [(pr, f"Run {pr}", "evidence/{task}/{stamp}.log") for pr in progs[:6]] or [("check", "Run the check", "evidence/{task}/{stamp}.log")]
         else:
-            items = [("changes", "Find changed stacks", "artifact:changes"), ("stack", "Run stack gates", "artifact:evidence-{stack}"),
-                     ("common", "Run shared gates", "artifact:evidence-common"), ("summary", "Collect the results", "artifact:summary")]
+            own = jobs is not None and not {j for j, _, _ in KIT_CI} <= set(jobs)
+            items = [(j, f"Run {j}", f"artifact:{j}") for j in jobs or []] if own else KIT_CI
         children[sid] = [{"id": f"{sid}_step_{k}", "name": f"step:{pr} {lab}", "out": out, "data": f"{sid}_out_{k}"}
                          for k, (pr, lab, out) in enumerate(items, 1)]
 

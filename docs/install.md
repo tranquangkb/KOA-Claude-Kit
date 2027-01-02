@@ -118,6 +118,16 @@ python3 tools/cpk/cpk_init.py init --target ../my-project --name my-project --ty
 The Kit **never overwrites** project files: one that exists and differs gets `<name>.cpk-new` next to it to merge by
 hand. After init: look for `TODO` in `CLAUDE.md` and `.claude/rules/project/`, merge `.cpk-new` files, run `check`.
 
+**A project with its own CI and linter:**
+
+- Your `.github/workflows/ci.yml` stays. The delivery workflow drawn at setup shows your jobs; the Kit's gates do not
+  run in your CI until you add a job for them (the proposal is in `ci.yml.cpk-new`).
+- The Kit's Python scripts start with `# ruff: noqa`, `# fmt: off` and `# mypy: ignore-errors`, so your linters skip
+  them, and only them. Other linters (Flake8, Pylint, ESLint) need their own exclusion.
+- The Kit brings no nested settings files: starter code stays in the Kit, and `start` reads it there.
+- Do not want the delivery workflow? Use `--workflow none`, or delete `.claude/delivery/`; `apply` and `upgrade` do not
+  bring it back.
+
 ### A project that has the Kit
 
 ```bash
