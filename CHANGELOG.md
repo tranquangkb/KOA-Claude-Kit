@@ -10,8 +10,11 @@ version a project records when it installs or upgrades the Kit.
 - Example `examples/03-four-reviewers`: reviewers for tests, architecture, security and data isolation as configuration
   only (roles, checklists, a script that merges them into a project) and their workflow in BPMN.
 - Delivery workflow template `review-board`: coder, tester, gates, the general reviewer and every reviewer the project
-  declares. A declared reviewer that is not in a drawing still reviews, and `check`, `plan`, the session count and the
-  Workflow page now say so.
+  declares.
+- The delivery workflow decides who reviews: a step taken out of the drawing does not run, one put in does, with the
+  drawing's words in its prompt. `check`, `apply`, the Workflow page and the task name a declared reviewer that is not drawn.
+- `tools/delivery/describe.py`: describes a role that a drawing uses and `roles.yaml` lacks. Who cannot describe it
+  writes a few notes and one AI call drafts it. Only a person runs it. Writing roles may have a `job`.
 - Reviewers per project: a read-only role in `roles.yaml` with `review` (`focus`, and `when`: the files that call it)
   becomes an extra reviewer with its own model; the general reviewer may have a focus too. Wrong settings are refused
   by `apply` and stop the orchestrator before any agent runs; a reviewer that was not called is named
@@ -103,6 +106,9 @@ version a project records when it installs or upgrades the Kit.
 - README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
 
 ### Fixed
+- Files the coverage gate leaves (`.coverage`, `coverage.out`...) no longer stop a task or get committed by an agent in a
+  project whose `.gitignore` does not name them.
+- GT-SEC no longer fails in every new project: gitleaks read hashes in `.cpk/generated.json` as keys.
 - GT-GUARD no longer passes when it cannot compare with the base branch (`BASE_REF` missing, or no common commit): it
   fails and says so. A protected file that is moved away counts as changed, in GT-GUARD and in the orchestrator.
 - The reviewer gets the code changes: `evidence/` is left out of its diff (long gate logs pushed the code past the

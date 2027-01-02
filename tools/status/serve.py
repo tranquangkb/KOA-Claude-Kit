@@ -410,6 +410,7 @@ def workflow_info(path: pathlib.Path) -> dict:
     problems, model = df.check(path, ROOT)
     plan = df.plan(path, ROOT) if model and not problems else None
     return {"version": df.version(path), "problems": problems, "model": model, "plan": plan,
+            "undescribed": df.undescribed(model, df.roles(ROOT)) if model else [],
             "estimate": estimate(plan) if plan else None}
 
 

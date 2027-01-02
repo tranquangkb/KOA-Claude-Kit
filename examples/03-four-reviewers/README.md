@@ -34,7 +34,9 @@ Then adapt `.claude/review/*.md`, first of all `isolation.md`: what is one owner
 
 ![coder, tester, three gates, four reviewers, CI, the approver](workflow.png)
 
-`workflow.bpmn` is for reading. Gates and CI jobs differ per project, so let the Kit draw yours from its own roles:
+**This step is needed when the project has a delivery workflow**: the drawing decides who runs, so a reviewer that is not
+drawn does not review. `workflow.bpmn` is for reading. Gates and CI jobs differ per project, so let the Kit draw yours
+from its own roles:
 
 ```bash
 python3 tools/delivery/delivery_flow.py show-template review-board > my.bpmn   # edit it in bpmn.io if you like

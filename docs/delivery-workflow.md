@@ -34,7 +34,7 @@ does not happen.
 |---|---|
 | `standard` | coder, then the build, code health and security gates, reviewer, CI, the approver |
 | `parallel` | coder and tester at the same time, each in its own branch and files, joined before the same gates, review, CI and approval |
-| `review-board` | coder, then tester, the same gates, then the general reviewer and every reviewer that `roles.yaml` declares without `when`, CI, approval ([example with four reviewers](../examples/03-four-reviewers/README.md)) |
+| `review-board` | coder, then tester, the same gates, then the general reviewer and every reviewer that `roles.yaml` declares, CI, approval ([example with four reviewers](../examples/03-four-reviewers/README.md)) |
 | `docs-only` | the writer, the knowledge and commit-title gates, review, approval |
 | `bugfix` | tester writes a failing test, then coder fixes the bug, build gate, review, CI |
 | `hotfix` | coder, build and security gates, approval, CI, a second approval to confirm the release (no reviewer) |
@@ -51,15 +51,37 @@ The orchestrator follows the path from the start event along the "passed" and "a
 2. **Gates**: `gate:` steps, run by `gates/run_gates.sh`; every gate of the drawing is required. A failed gate goes
    back along its fail path to the agent it points at, which repairs the joined work (at most `max_rounds` rounds).
 3. **Reviews**: `agent:` steps of read-only roles (reviewer, security-reviewer). With none drawn, the reviewer still
-   runs when the task brief requires GT-REVIEW. A drawn reviewer runs on every task; the reviewers that roles.yaml
-   declares come after the drawn ones ([Add a reviewer](configuration.md#add-a-reviewer)). Taking one of those out of
-   the drawing does not switch it off: `check` prints a NOTE and the Workflow page lists it under "Also reviews". To
-   switch it off, change `roles.yaml`.
+   runs when the task brief requires GT-REVIEW. **The drawing decides who reviews**: take a
+   reviewer out and it no longer runs, add one and it does, in the drawn order and with the drawn words in its prompt.
+   A reviewer that `roles.yaml` declares and the drawing leaves out is named by `check`, `apply`, the Workflow page and
+   the task (`reviewers_not_drawn`). A drawn reviewer with `review.when` is called only for its files
+   ([Add a reviewer](configuration.md#add-a-reviewer)). One review is not drawn: the security review of sensitive files,
+   which `security_review` in `roles.yaml` switches on and off.
 4. **CI and approvals**: `ci:` shows the GitHub Actions run of the pushed branch (the orchestrator does not wait for
    it); `approve:` makes the task wait for the approver before the merge.
 
 The task brief's own required gates still apply. Without a workflow file, the brief's owner writes and the reviewer
 reviews, as before.
+
+## A role that does not exist yet
+
+Draw an agent that `roles.yaml` does not have and `check` and the Workflow page say so (K03); the file cannot be
+imported yet. Describe the role at a terminal:
+
+```
+python3 tools/delivery/describe.py my.bpmn
+```
+
+It shows where the drawing uses the role and asks what the agent does. **If you cannot describe it, type `?` and write a
+few lines of notes**: one AI call (read-only) looks at the repository and drafts the description, with the questions only
+you can answer. Keep it, add notes for a new draft, or leave it; nothing is written before you type `yes`. Example notes:
+"look at how prices are computed, always int cents, round down, never below zero".
+
+- Before the first gate the role writes files, and you or the draft say which; after the gates it only reads. A protected
+  path or the whole repository is refused. Tools, commands and the model come from the Kit, not from the draft.
+- The role goes into `.claude/roles.yaml` and `apply` makes its agent file. Commit that (a protected change), then import
+  the drawing. Claude cannot run this command; the hook blocks it.
+- A misspelt name looks the same as a new role. Then fix the drawing instead.
 
 ## Parallel branches
 
@@ -93,7 +115,7 @@ The first eight rules (B01–B08) are BPMN rules shared with KOA-M365-Agent; K01
 | B07, B08 | every step is reached, every step has a shape | a step with no incoming flow | |
 | K01 | each lane is a role of roles.yaml, a person, `orchestrator` or `ci` | a lane "developers" | a lane "coder" |
 | K02 | names start with `agent:`, `gate:`, `ci:`, `approve:`, and `step:` inside a sub-process | "Write the change" | "agent:coder Write the change" |
-| K03 | the agent exists and sits in its own lane | `agent:coder` in the tester lane | |
+| K03 | the agent is described in `roles.yaml` ([a new one](#a-role-that-does-not-exist-yet)) and sits in its own lane | `agent:coder` in the tester lane | |
 | K04 | the gate is in `gates/gates.yaml` and has a command in `gates/run_gates.sh`; it is a sub-process | `gate:GT-SECURITY` | `gate:GT-SEC` |
 | K05 | CI is a sub-process; its steps are jobs of `.github/workflows/ci.yml` | `step:deploy` | `step:stack` |
 | K06 | an approval is a person's step with `koa:approval="true"` | an approval in the coder lane | |

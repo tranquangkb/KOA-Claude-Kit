@@ -81,8 +81,10 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
   not that Claude's reading of it is right. The approver's review is what makes an item approved.
 - Tried with real Claude Code sessions: one small task on a real Python project, run by the orchestrator in WSL2 with the
   sandbox on (writing agent, gates, reviewer, rebase, stop for the approver; the gates were adapted to that project),
-  and one call of a reviewer declared in `roles.yaml`. One task is not proof for larger ones.
-- Tested with a fake Claude only: `start`, `koa.py extract`, the tester, the security-reviewer, the workflow-reviewer,
+  and one call of a reviewer declared in `roles.yaml`. Also one small task in a sample Python project on an edited
+  delivery workflow (tester, writing agent, gates, and a reviewer that AI described from two lines of notes), up to the
+  merge. That is not proof for larger tasks.
+- Tested with a fake Claude only: `start`, `koa.py extract`, the security-reviewer, the workflow-reviewer's review,
   repair rounds and parallel agents.
 - Not tried yet: MetaEditor, tflint, terraform. On plain Windows the self-test stops with an error; use WSL2. CI on GitHub with gitleaks, semgrep, trivy,
   bandit and pip-audit runs on this repository (Python stack only).

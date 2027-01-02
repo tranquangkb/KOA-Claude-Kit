@@ -340,6 +340,10 @@ def propose_workflow(tmp: pathlib.Path) -> None:
     ok(sh([sys.executable, str(INIT), "init", "--target", str(proj), "--yes"], proj).returncode == 0
        and (proj / ".claude/agents/workflow-reviewer.md").exists() and (proj / "tools/delivery/propose.py").exists(),
        "init gives a project the read-only workflow-reviewer role and the propose command")
+    book = json.loads((proj / ".cpk/generated.json").read_text(encoding="utf-8"))
+    again = sh([sys.executable, str(INIT), "apply", "--target", str(proj)], proj).stdout
+    ok(book and all(v.startswith("sha256:") for v in book.values()) and ".cpk-new" not in again,
+       "the list of generated files marks its hashes, so a secret scan of a new project finds nothing in it")
     sh(["git", "add", "-A"], proj)
     sh(["git", "commit", "-qm", "chore: init"], proj)
     env = {"CLAUDECODE": ""}  # run as a person would, also when this self-test runs inside Claude Code
@@ -667,6 +671,14 @@ def declared_reviewers(tmp: pathlib.Path, rt) -> None:
         end, st = run("T1", "r/y.py")
         ok([c[0] for c in calls] == ["reviewer", "arch-reviewer"] and st["reviewers_not_called"] == ["iso-reviewer"]
            and "GT-HUMAN" in end, f"a change outside review.when calls only the other reviewers, and the task says so ({end})")
+        gi = repo / ".gitignore"
+        names = [x for x in gi.read_text(encoding="utf-8").splitlines() if "coverage" in x]
+        gi.write_text("", encoding="utf-8")
+        hidden = [f for f in ("r/.coverage", "coverage.out", "coverage/lcov.info", "r/coverage/rules.py")
+                  if sh(["git", "check-ignore", "-q", f], tmp / "wt-T1").returncode == 0]
+        ok(names and hidden == ["r/.coverage", "coverage.out", "coverage/lcov.info"],
+           f"what the coverage gate leaves cannot stop a task or be committed; a source folder named coverage is not hidden ({hidden})")
+        sh(["git", "checkout", "-q", "--", ".gitignore"], repo)
         ok("Your focus: Tests that prove it." in calls[0][1] and "Your focus: Module boundaries." in calls[1][1]
            and all("Bash" in c[2]["disallowed"] and "Edit" in c[2]["disallowed"] for c in calls),
            "each reviewer gets its own focus, and no tool that writes")
@@ -677,26 +689,31 @@ def declared_reviewers(tmp: pathlib.Path, rt) -> None:
            f"a change in its files calls the reviewer; each answer is its own evidence file ({[c[0] for c in calls]})")
         flow = {"version": "v", "gates": [], "approvals": ["approve"], "stages": {"repair": {}, "gates": [], "ci": [], "approvals": [],
                 "build": [{"kind": "agent", "id": "a", "role": "backend-python"}], "review": [{"id": "r", "role": "iso-reviewer"}]}}
-        end, st = run("T6", "r/y.py")
-        ok([c[0] for c in calls] == ["iso-reviewer", "arch-reviewer"] and st["reviewers_not_called"] == [],
-           f"a reviewer drawn in the delivery workflow always runs, once, and the declared ones come after it ({end})")
+        end, st = run("T6", "r/db/y.py")
+        ok([c[0] for c in calls] == ["iso-reviewer"] and st["reviewers_not_drawn"] == ["arch-reviewer"],
+           f"with a delivery workflow only the drawn reviewers run, and the task names the declared ones left out ({end})")
+        end, st = run("T9", "r/y.py")
+        ok([c[0] for c in calls] == ["reviewer"] and st["reviewers_not_called"] == ["iso-reviewer"],
+           f"a drawn reviewer with review.when is called only for its files; the brief's GT-REVIEW still gets a review ({end})")
         sys.path.insert(0, str(KIT / "tools/delivery"))
         import delivery_flow as df  # noqa: PLC0415
         board = tmp / "board.bpmn"
         board.write_text(df.template("review-board", repo), encoding="utf-8")
         flow = df.plan(board, repo)
-        end, st = run("T7", "r/y.py")
+        end, st = run("T7", "r/db/y.py")
         ok([b["role"] for b in flow["stages"]["build"]] == ["backend-python", "tester"]
-           and [r["role"] for r in flow["stages"]["review"]] == ["reviewer", "arch-reviewer"] == [c[0] for c in calls]
-           and flow["stages"]["also_review"] == [{"role": "iso-reviewer", "when": ["r/db/**", "**/*.sql"]}],
+           and [r["role"] for r in flow["stages"]["review"]] == ["reviewer", "iso-reviewer", "arch-reviewer"] == [c[0] for c in calls]
+           and flow["stages"]["review"][1]["when"] == ["r/db/**", "**/*.sql"] and flow["stages"]["not_drawn"] == [],
            f"the review-board template draws the project's own reviewers, and the orchestrator calls them in that order ({end})")
         text = board.read_text(encoding="utf-8")
-        board.write_text(text.replace("arch-reviewer", "security-reviewer"), encoding="utf-8")
+        board.write_text(text.replace("arch-reviewer Review the change", "security-reviewer Look for open doors")
+                         .replace("arch-reviewer", "security-reviewer"), encoding="utf-8")
         flow = df.plan(board, repo)
-        end, st = run("T8", "r/y.py")
-        ok([c[0] for c in calls] == ["reviewer", "security-reviewer", "arch-reviewer"]
-           and {"role": "arch-reviewer"} in flow["stages"]["also_review"] and df.estimate(flow, repo)["sessions"] == 5,
-           "a declared reviewer taken out of the drawing still reviews; the plan and the session count say so")
+        end, st = run("T8", "r/login.py")
+        ok([c[0] for c in calls] == ["reviewer", "security-reviewer"] and "draws it: Look for open doors." in calls[1][1]
+           and flow["stages"]["not_drawn"] == ["arch-reviewer"] and df.estimate(flow, repo)["sessions"] == 5,
+           "an edited drawing is what runs: a step taken out is not called, a new one is, with the drawing's words, and "
+           f"a drawn security review does not run twice ({[c[0] for c in calls]})")
         flow = None
         fails.add("iso-reviewer")
         end, st = run("T3", "r/db/z.py")
@@ -796,12 +813,63 @@ def four_reviewers(tmp: pathlib.Path) -> None:
     less = tmp / "less.bpmn"
     less.write_text((ex / "workflow.bpmn").read_text(encoding="utf-8").replace("isolation-reviewer", "security-reviewer"), encoding="utf-8")
     says = sh([sys.executable, "tools/delivery/delivery_flow.py", "check", str(less)], repo)
-    ok(says.returncode == 0 and "NOTE isolation-reviewer is not in this drawing and still reviews" in says.stdout,
-       "check names a declared reviewer that a drawing leaves out, because it still runs")
+    ok(says.returncode == 0 and "WARN isolation-reviewer" in says.stdout and "will not run" in says.stdout
+       and "WARN not in the delivery workflow" in r.stdout and "isolation-reviewer" in r.stdout.split("WARN not in")[1],
+       "check and apply warn about a reviewer that roles.yaml declares and the drawing leaves out")
     again = sh(add + ["--yes"], repo).stdout
     ok("Nothing to add" in again and path.read_text(encoding="utf-8") == text and text.startswith("# ")
        and (repo / ".claude/review/tests.md").read_text(encoding="utf-8") == "our own\n",
        "example 03: a second run changes nothing, and a checklist of the project is kept")
+
+
+def describe_roles(tmp: pathlib.Path) -> None:
+    """describe.py: a role the drawing uses and roles.yaml lacks is described by a person, or drafted by AI from notes."""
+    repo = make_repo(tmp, "newrole", {"pyproject.toml": "[project]\nname='n'\n", "src/x.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    path = repo / ".claude/roles.yaml"
+    flow = [sys.executable, "tools/delivery/delivery_flow.py"]
+    std = sh([*flow, "show-template", "bugfix"], repo).stdout
+    # the tester becomes a role that writes, the reviewer one that only reads: both unknown to roles.yaml
+    drawing = repo / "my.bpmn"
+    drawing.write_text(std.replace("tester", "docs-writer").replace("Write a failing test", "Update the guide")
+                       .replace('"reviewer"', '"price-reviewer"').replace("agent:reviewer", "agent:price-reviewer"), encoding="utf-8")
+    r = sh([*flow, "check", str(drawing)], repo)
+    ok(r.returncode == 1 and r.stdout.count("FAIL") == 2 and r.stdout.count("K03") == 2 and "describe.py" in r.stdout
+       and "docs-writer" in r.stdout and "price-reviewer" in r.stdout,
+       f"a drawing with new roles gets one warning per role that says how to describe it ({r.stdout[:200]})")
+    before = path.read_bytes()
+
+    def run(answers, draft=None, **env):
+        if draft is not None:
+            env["CLAUDE_BIN"] = str(fake_claude(tmp, {"role-description": draft}))
+        code = ("import sys, json; sys.path.insert(0, 'tools/delivery'); import describe\n"
+                "a = iter(json.loads(sys.argv[1]))\n"
+                "sys.exit(describe.main(['my.bpmn'], ask=lambda q: (print(q), next(a))[1]))")
+        return sh([sys.executable, "-c", code, json.dumps(answers)], repo, env={"CLAUDECODE": "", **env})
+
+    r = run(["?", "", "?", ""])
+    ok(r.returncode == 1 and path.read_bytes() == before and "stays undescribed" in r.stdout, "no description and no notes: nothing is written")
+    bad = {"description": "Checks prices", "job": "1. Read the diff.", "write": ["src/**"], "questions": []}
+    r = run(["Keeps the guide current.", "", ".claude/**", "", "?", "prices must be right", "", "no"], bad)
+    ok(r.returncode == 1 and path.read_bytes() == before and "protected path" in r.stdout and "cannot have files to change" in r.stdout,
+       f"a protected folder, or files to change for a role that only reads, is refused, whoever wrote it ({r.stdout[-300:]})")
+    good = {"description": "Checks prices: rounding", "job": "1. Read the diff.\n2. FAIL when a price is rounded twice.", "write": [],
+            "questions": ["Which currency?"]}
+    r = run(["Keeps the guide current.", "Short sentences.", "", "docs/**", "yes", "?", "giá phải đúng", "", "yes"], good)
+    roles = load_roles(repo)
+    new = {a["name"]: a for a in roles["agents"] if a["name"] in ("docs-writer", "price-reviewer")}
+    md = {n: (repo / f".claude/agents/{n}.md").read_text(encoding="utf-8") if (repo / f".claude/agents/{n}.md").exists() else "" for n in new}
+    ok(r.returncode == 0 and len(new) == 2 and new["docs-writer"]["write"] == ["docs/**"] and "Your job: Keeps the guide" in md["docs-writer"]
+       and new["price-reviewer"]["read_only"] and "rounded twice" in md["price-reviewer"] and "Which currency?" in r.stdout
+       and "Edit" not in new["price-reviewer"]["tools"] and sh([*flow, "check", str(drawing)], repo).returncode == 0,
+       f"a person's own words and an AI draft from notes both become agents the drawing can use ({r.stdout[-300:]})")
+    ok(hook(repo, "Write", "docs-writer", file_path=str(repo / "docs/a.md")) == 0
+       and hook(repo, "Write", "docs-writer", file_path=str(repo / "src/x.py")) == 2
+       and hook(repo, "Write", "price-reviewer", file_path=str(repo / "docs/a.md")) == 2,
+       "the new roles are held to what their description allows")
+    guard = sh([sys.executable, str(KIT / ".claude/hooks/block_protected.py")], KIT, inp=json.dumps(
+        {"tool_name": "Bash", "tool_input": {"command": "python3 tools/delivery/describe.py my.bpmn"}})).returncode
+    ok(guard == 2 and run([], CLAUDECODE="1").returncode == 2, "only a person describes a role: the hook and the script refuse Claude")
 
 
 def main() -> int:
@@ -1010,6 +1078,7 @@ def main() -> int:
         declared_reviewers(tmp, rt)
         own_ci_and_lint(tmp)
         four_reviewers(tmp)
+        describe_roles(tmp)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")

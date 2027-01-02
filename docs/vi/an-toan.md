@@ -80,8 +80,10 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
   không chứng minh Claude hiểu đúng. Việc người duyệt đọc mới làm một mục thành approved.
 - Đã thử bằng phiên Claude Code thật: một task nhỏ trên một dự án Python thật, orchestrator chạy trong WSL2 có bật sandbox
   (agent viết code, gate, reviewer, rebase, dừng chờ người duyệt; gate đã chỉnh cho hợp dự án đó), và một lượt gọi
-  reviewer khai trong `roles.yaml`. Một task chưa đủ để kết luận cho task lớn hơn.
-- Mới thử bằng Claude giả: `start`, `koa.py extract`, tester, security-reviewer, workflow-reviewer, vòng sửa lỗi và agent
+  reviewer khai trong `roles.yaml`. Thêm một task nhỏ trong một dự án Python mẫu, chạy theo workflow đã sửa (tester,
+  agent viết code, gate, và một reviewer do AI mô tả từ hai dòng note), tới lúc merge. Chừng đó chưa đủ để kết luận cho
+  task lớn hơn.
+- Mới thử bằng Claude giả: `start`, `koa.py extract`, security-reviewer, việc review của workflow-reviewer, vòng sửa lỗi và agent
   song song.
 - Chưa thử: MetaEditor, tflint, terraform. Trên Windows thuần, self-test dừng vì lỗi; hãy dùng WSL2. CI trên GitHub với gitleaks, semgrep, trivy, bandit, pip-audit đã chạy
   trên chính repo này (chỉ stack Python). Code nền đã build và

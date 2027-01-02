@@ -90,14 +90,16 @@ def roles(root: pathlib.Path) -> dict:
     agents = data.get("agents", [])
     return {"agents": [a.get("name", "") for a in agents], "people": people or ["approver"],
             "read_only": [a.get("name", "") for a in agents if a.get("read_only")],
-            # the reviewers a drawing shows on every task; one with "when" is called for its files only, so it is not drawn
-            "declared": [a.get("name", "") for a in agents if a.get("name") != "reviewer" and isinstance(a.get("review"), dict)
-                         and "when" not in a["review"]],
+            # reviewers the project added; on_files: those called only when a changed file matches
+            "declared": [a.get("name", "") for a in agents if a.get("name") != "reviewer" and isinstance(a.get("review"), dict)],
             "on_files": {a.get("name", ""): a["review"]["when"] for a in agents if a.get("name") != "reviewer"
                          and isinstance(a.get("review"), dict) and "when" in a["review"]},
+            "security": (data.get("security_review") or {}).get("agent", "security-reviewer")
+            if "security" in data.get("packs", []) and (data.get("security_review") or {}).get("enabled", True) else "",
             "write": {a.get("name", ""): list(a.get("write") or []) for a in agents}}
 
 
+DESCRIBE = "python3 tools/delivery/describe.py <file>.bpmn"  # a person, at a terminal
 ORCH_GATES = ("GT-IN", "GT-SCOPE", "GT-REVIEW", "GT-HUMAN")  # the orchestrator's own gates (tools/orchestrator/run_task.py)
 
 
@@ -258,8 +260,9 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
     def add(code: str, el: str, text: str) -> None:
         probs.append({"code": code, "element": el, "text": f"{code} {el}: {text}"})
 
+    unknown = {x["role"] for x in undescribed(m, rl)}
     for lane in m["lanes"]:
-        if lane["name"] not in lanes_ok:
+        if lane["name"] not in lanes_ok | unknown:  # K03 names an agent nobody described yet
             add("K01", lane["id"], f"lane '{lane['name']}' is not a role (agents: {', '.join(rl['agents']) or '-'}; "
                 f"people: {', '.join(rl['people'])}; or orchestrator, ci)")
     for nid, n in m["nodes"].items():
@@ -291,9 +294,11 @@ def check(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> tuple[l
             add("K02", nid, f"'{n['name']}' must start with agent:, gate:, ci: or approve: and then a verb and a noun")
             continue
         if n["prefix"] == "agent":
-            if n["ref"] not in rl["agents"]:
-                add("K03", nid, f"agent '{n['ref']}' is not in .claude/roles.yaml (agents: {', '.join(rl['agents'])})")
-            elif n["lane"] and n["lane"] != n["ref"]:
+            if n["ref"] in unknown:
+                add("K03", nid, f"agent '{n['ref']}' is not in .claude/roles.yaml (agents: {', '.join(rl['agents'])}). "
+                    f"A misspelt name: fix the drawing. A new role: describe it, or have AI draft it from a few notes: "
+                    f"{DESCRIBE}")
+            if n["lane"] and n["lane"] != n["ref"]:
                 add("K03", nid, f"agent:{n['ref']} sits in the lane '{n['lane']}'; move it to the lane '{n['ref']}'")
         if n["prefix"] == "gate":
             if n["ref"] in ORCH_GATES:
@@ -342,6 +347,21 @@ def _lit(glob: str) -> str:
 
 def scopes_overlap(a: list[str], b: list[str]) -> list[tuple[str, str]]:
     return [(x, y) for x in a for y in b if _lit(x).startswith(_lit(y)) or _lit(y).startswith(_lit(x))]
+
+
+def undescribed(m: dict, rl: dict) -> list[dict]:
+    """Agents of the drawing that roles.yaml does not have. reads: True after the first gate (a review), False before
+    it (the agent writes), None when the drawing uses the name on both sides."""
+    st, _ = stages(m, rl)
+    after = {r["id"] for r in st["review"]}
+    out: dict[str, dict] = {}
+    for nid, n in m["nodes"].items():
+        if n["prefix"] == "agent" and n["ref"] and n["ref"] not in rl["agents"] and not n["parent"]:
+            x = out.setdefault(n["ref"], {"role": n["ref"], "steps": [], "reads": nid in after})
+            x["steps"].append(n["label"])
+            if x["reads"] != (nid in after):
+                x["reads"] = None
+    return list(out.values())
 
 
 def stages(m: dict, rl: dict) -> tuple[dict, list[dict]]:
@@ -448,7 +468,8 @@ def stages(m: dict, rl: dict) -> tuple[dict, list[dict]]:
                         res["repair"][before["ref"]] = writers[t]
             nxt = ok_f[0]["target"] if ok_f else None
         elif tag in koa_bpmn.ACTIVITIES and n["prefix"] == "agent":
-            if n["ref"] in rl.get("read_only", []):
+            new = n["ref"] not in rl["agents"] and phase != "build"  # not described yet: after a gate it can only review
+            if n["ref"] in rl.get("read_only", []) or new:
                 if phase == "build" and not res["gates"] and res["build"]:
                     pass  # a review with no gate drawn still comes after the writers
                 res["review"].append(agent(n))
@@ -507,9 +528,13 @@ def plan(path: pathlib.Path, root: pathlib.Path = pathlib.Path(".")) -> dict:
     rl = roles(root)
     st, _ = stages(m, rl)
     drawn = {r["role"] for r in st["review"]}
-    # not in the drawing, and called all the same: what runs is the drawing plus roles.yaml
-    st["also_review"] = [{"role": r} for r in rl.get("declared", []) if r not in drawn] \
-        + [{"role": r, "when": w} for r, w in rl.get("on_files", {}).items() if r not in drawn]
+    for r in st["review"]:
+        if r["role"] in rl.get("on_files", {}):
+            r["when"] = rl["on_files"][r["role"]]
+    # The drawing decides who reviews: a declared reviewer that is not drawn does not run. The one exception is the
+    # automatic security review of sensitive files, which has its own switch (security_review in roles.yaml).
+    st["not_drawn"] = [r for r in rl.get("declared", []) if r not in drawn]
+    st["security"] = rl.get("security", "") if rl.get("security", "") not in drawn else ""
     return {"version": version(path), "stages": st, "agents": [s["ref"] for s in steps if s["prefix"] == "agent"],
             "gates": [s["ref"] for s in steps if s["prefix"] == "gate"],
             "ci": [s["ref"] for s in steps if s["prefix"] == "ci"],
@@ -809,7 +834,7 @@ def estimate(plan: dict, root: pathlib.Path = pathlib.Path(".")) -> dict:
                     continue  # the header, or a row with no numbers
     st = plan.get("stages") or {}
     writers = [a["role"] for b in st.get("build", []) for a in ([b] if b["kind"] == "agent" else [x for br in b["branches"] for x in br])]
-    roles = writers + [r["role"] for r in st.get("review", [])] + [r["role"] for r in st.get("also_review", []) if "when" not in r]
+    roles = writers + [r["role"] for r in st.get("review", [])]
     at_once = max([len(b["branches"]) for b in st.get("build", []) if b["kind"] == "parallel"] or [1])
     avg = {}
     for role in set(roles):
@@ -892,9 +917,8 @@ def main(argv: list[str] | None = None) -> int:
             if not probs:
                 steps = sum(1 for x in m["nodes"].values() if x["tag"] in koa_bpmn.ACTIVITIES and not x["parent"])
                 print(f"PASS {f}: version {version(f)}, {steps} steps")
-                for r in plan(f)["stages"]["also_review"]:
-                    files = f", when a changed file matches {', '.join(r['when'])}" if "when" in r else ", on every task"
-                    print(f"NOTE {r['role']} is not in this drawing and still reviews{files}: roles.yaml declares it")
+                for r in plan(f)["stages"]["not_drawn"]:
+                    print(f"WARN {r} is a reviewer in roles.yaml and is not in this drawing: it will not run")
         return 1 if probs else 0
     if a.cmd == "verify":
         probs = verify(pathlib.Path("."))

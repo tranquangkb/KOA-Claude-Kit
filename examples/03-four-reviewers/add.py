@@ -63,7 +63,9 @@ def main() -> int:
     (target / ".claude/review").mkdir(exist_ok=True)
     for f in files:
         (target / ".claude/review" / f.name).write_bytes(f.read_bytes())
-    print(f"Next: adapt .claude/review/*.md to the project, then run\n  python3 tools/cpk/cpk_init.py apply --target {o.target}")
+    print(f"Next: adapt .claude/review/*.md to the project, then run\n  python3 tools/cpk/cpk_init.py apply --target {o.target}\n"
+          "With a delivery workflow, draw them too, or they will not run: delivery_flow.py show-template review-board"
+          " (README, The workflow)")
     return 0
 
 

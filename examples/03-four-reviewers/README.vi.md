@@ -34,7 +34,9 @@ Sau đó sửa `.claude/review/*.md` cho hợp dự án, trước hết là `iso
 
 ![coder, tester, ba gate, bốn reviewer, CI, người duyệt](workflow.png)
 
-`workflow.bpmn` để đọc. Gate và job CI mỗi dự án một khác, nên hãy để Kit vẽ từ chính các vai của dự án bạn:
+**Dự án có workflow giao việc thì bắt buộc làm bước này**: hình vẽ quyết định ai chạy, nên reviewer không có trong hình
+thì không review. `workflow.bpmn` để đọc. Gate và job CI mỗi dự án một khác, nên hãy để Kit vẽ từ chính các vai của dự án
+bạn:
 
 ```bash
 python3 tools/delivery/delivery_flow.py show-template review-board > my.bpmn   # muốn thì sửa bằng bpmn.io
