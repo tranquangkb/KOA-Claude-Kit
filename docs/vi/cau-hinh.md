@@ -27,7 +27,7 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `project` | tên, loại, lệnh đo, `lang` (ngôn ngữ viết cho người) |
 | `stack` | stack, thư mục gốc, mẫu file, lệnh cho GT-BUILD, GT-CLEAN, độ phủ |
 | `packs` | gói đang bật |
-| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `job` (hướng dẫn cho vai ghi file), `review` ([Thêm reviewer](#thêm-reviewer)) |
+| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `job` (hướng dẫn cho vai ghi file), `own_file` (dự án tự viết file agent; Kit không sinh ra), `review` ([Thêm reviewer](#thêm-reviewer)) |
 | `token` | trần token và tiền ([Token và chi phí](van-hanh.md#token-và-chi-phí)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |

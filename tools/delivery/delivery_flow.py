@@ -592,9 +592,11 @@ KIT_CI = [("changes", "Find changed stacks", "artifact:changes"), ("stack", "Run
           ("common", "Run shared gates", "artifact:evidence-common"), ("summary", "Collect the results", "artifact:summary")]
 
 
-def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, coder: str, jobs: list[str] | None = None) -> str:
+def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, coder: str, jobs: list[str] | None = None,
+          repair: str = "") -> str:
     """BPMN XML with lanes, gateways after gates, CI and approvals (fail goes back to the first agent), and a diagram.
-    jobs: the jobs of the project's ci.yml; a project with its own CI gets its own jobs drawn, not the Kit's."""
+    jobs: the jobs of the project's ci.yml; a project with its own CI gets its own jobs drawn, not the Kit's.
+    repair: the agent a failure goes back to once it has worked (default: the first agent)."""
     lane_of = {"agent": None, "gate": "orchestrator", "ci": "ci", "approve": person}
     lanes: list[str] = []
     for p, ref, _ in seq:
@@ -617,6 +619,7 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
 
     prev = node("startEvent", "StartEvent_1", "Task approved", "orchestrator")
     first_agent = None
+    repairs = False
     pending = ""
     for i, (p, ref, label) in enumerate(seq, 1):
         if p == "parallel":  # split, one branch per agent (its own lane and files), join
@@ -642,8 +645,9 @@ def build(name: str, seq: list[tuple[str, str, str]], gl: dict, person: str, cod
         nid = node(tag, f"Activity_{p}_{i}", f"{p}:{ref} {label}", lane, approval=(p == "approve"))
         flow(prev, nid, pending)
         pending = ""
-        if p == "agent" and first_agent is None:
-            first_agent = nid
+        if p == "agent" and (first_agent is None or (repair and not repairs)):
+            first_agent = nid  # with repair: the last agent so far, until the repairing one is there
+            repairs = ref == repair
         if tag == "subProcess":
             subs.append((nid, p, ref))
         if p in ("gate", "ci", "approve"):

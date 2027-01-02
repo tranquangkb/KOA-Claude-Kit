@@ -1,0 +1,35 @@
+{
+  "title": "workflow-redraw",
+  "type": "object",
+  "required": ["steps", "not_in_flow", "max_rounds", "questions"],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "maxItems": 40,
+      "description": "every step one piece of work goes through today, in the order it happens",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "label", "file", "quote"],
+        "properties": {
+          "kind": {"enum": ["agent", "check", "ci", "approve"]},
+          "name": {"type": "string", "description": "agent: its exact name from the facts; check: the gate or command; ci: CI; approve: who"},
+          "label": {"type": "string", "description": "a verb and what, at most 50 characters, e.g. Write the change"},
+          "file": {"type": "string", "description": "the file that says so, from the repository root"},
+          "quote": {"type": "string", "description": "15 to 160 characters copied exactly from one line of that file, that prove this step"},
+          "when": {"type": "string", "description": "the condition when it does not run for every piece of work, else empty"},
+          "when_files": {"type": "array", "items": {"type": "string"}, "description": "file patterns, only when changed files decide"},
+          "input": {"type": "string", "description": "what it needs besides the task, the diff and the check results, else empty"},
+          "needs_output_of": {"type": "array", "items": {"type": "string"}, "description": "agents whose written output (a plan, reviews) this agent cannot work without; the change itself does not count; else []"},
+          "write": {"type": "array", "items": {"type": "string"}, "description": "agent that changes files: the patterns it may change, as the repository says, else []"}
+        }
+      }
+    },
+    "not_in_flow": {
+      "type": "array",
+      "description": "agents of the facts that are no step of this flow",
+      "items": {"type": "object", "required": ["name", "why"], "properties": {"name": {"type": "string"}, "why": {"type": "string"}}}
+    },
+    "max_rounds": {"type": "integer", "description": "how often a failed check or review goes back for repair; 0 when the repository does not say"},
+    "questions": {"type": "array", "maxItems": 8, "items": {"type": "string"}, "description": "what only a person can answer; never guess instead"}
+  }
+}

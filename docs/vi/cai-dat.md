@@ -114,6 +114,7 @@ python3 tools/cpk/cpk_init.py init --target ../du-an --name du-an --type code \
 | `--models` | model từng vai: save, balanced (mặc định) hoặc quality ([chi tiết](van-hanh.md#model-cho-từng-vai)) |
 | `--sandbox` | bật sandbox cả cho phiên có người (macOS, Linux, WSL2) |
 | `--yes`, `--dry-run`, `--diff` | không hỏi; chỉ liệt kê; in diff và CLAUDE.md, roles.yaml mới |
+| `--workflow` | workflow giao việc: một mẫu, `from-project` ([vẽ lại cái đang có](workflow-giao-viec.md#vẽ-lại-workflow-dự-án-đang-có)) hoặc `none` |
 | `--from-proposal` | dùng đề xuất từ `cpk_init.py propose` (đường AI cũ: quét, đề xuất, rồi init) |
 
 Kit **không bao giờ ghi đè** file dự án: file đã có mà khác thì nhận `<tên>.cpk-new` bên cạnh để gộp tay. Sau init: tìm

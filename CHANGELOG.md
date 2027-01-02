@@ -13,6 +13,9 @@ version a project records when it installs or upgrades the Kit.
   declares.
 - The delivery workflow decides who reviews: a step taken out of the drawing does not run, one put in does, with the
   drawing's words in its prompt. `check`, `apply`, the Workflow page and the task name a declared reviewer that is not drawn.
+- `cpk_init.py redraw` and `init --workflow from-project`: draw the workflow a project already has from its agents, scripts
+  and docs. Each step needs a quote that the Kit finds in the file. The project's agent files stay and run as roles
+  (`own_file`); what the Kit cannot run is listed. A person imports the drawing.
 - The delivery workflow is a choice: setup asks for it, `delivery_flow.py on` and `off` switch it for the project (the
   drawing is kept), and `workflow: on` or `off` in a brief decides for one task. Only a person switches it.
 - `tools/delivery/describe.py`: describes a role that a drawing uses and `roles.yaml` lacks. Who cannot describe it

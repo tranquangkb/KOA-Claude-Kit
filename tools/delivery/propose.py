@@ -36,7 +36,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE))  # last: tools/cpk has a propose.py too
 import delivery_flow as df  # noqa: E402
 
 GATE_NAME = re.compile(r"^GT-[A-Z0-9]{2,20}$")

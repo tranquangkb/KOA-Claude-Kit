@@ -16,6 +16,7 @@ The hook blocks Claude from running this script. Python standard library only.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import pathlib
@@ -24,9 +25,13 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE))
 import delivery_flow as df  # noqa: E402
-import propose  # noqa: E402
+
+# By path: tools/cpk has a propose.py too, and cpk_init.py loads this module next to it.
+_spec = importlib.util.spec_from_file_location("delivery_propose", HERE / "propose.py")
+propose = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(propose)
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
 GLOB = re.compile(r"^[\w.*{},\[\]@+/-]+$")

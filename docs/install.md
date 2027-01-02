@@ -113,6 +113,7 @@ python3 tools/cpk/cpk_init.py init --target ../my-project --name my-project --ty
 | `--models` | model per role: save, balanced (default) or quality ([details](operations.md#model-per-role)) |
 | `--sandbox` | the sandbox for sessions with a person too (macOS, Linux, WSL2) |
 | `--yes`, `--dry-run`, `--diff` | no questions; list only; show diffs and the new CLAUDE.md, roles.yaml |
+| `--workflow` | the delivery workflow: a template, `from-project` ([draw the one you have](delivery-workflow.md#draw-the-workflow-a-project-already-has)) or `none` |
 | `--from-proposal` | use a proposal from `cpk_init.py propose` (the older AI route: scan, propose, then init) |
 
 The Kit **never overwrites** project files: one that exists and differs gets `<name>.cpk-new` next to it to merge by

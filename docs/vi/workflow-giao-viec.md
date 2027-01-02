@@ -79,6 +79,35 @@ Workflow là tùy chọn. Không dùng thì vai owner trong brief viết, rồi 
 - Task đã bắt đầu thì giữ nguyên cách chạy. Dòng trong brief được ưu tiên hơn công tắc của dự án.
 - `on` kiểm tra lại hình và từ chối hình còn lỗi.
 
+## Vẽ lại workflow dự án đang có
+
+Dành cho dự án đã có agent, script hay quy định riêng về cách làm tới lúc merge. Chạy được khi chưa cài Kit:
+
+```
+python3 tools/cpk/cpk_init.py redraw --target ../my-project --lang vi                # chỉ xem
+python3 tools/cpk/cpk_init.py init --target ../my-project --workflow from-project    # cài Kit kèm workflow đó
+```
+
+Một lượt gọi AI chỉ đọc (khoảng 1 USD với repo 700 file) tìm thứ tự các bước. Mỗi bước phải nêu file và một câu trích
+từ file đó; Kit tự dò lại câu trích, không thấy thì không vẽ. Trong `.cpk/redraw/`:
+
+| File | Là gì |
+|---|---|
+| `report.md` | từng bước kèm bằng chứng, Kit có chạy được không, agent nằm ngoài luồng, câu hỏi chỉ bạn trả lời được |
+| `as-is.bpmn` | toàn bộ quy trình hiện tại, để xem; không import được |
+| `workflow.bpmn` | phần Kit chạy được, có sau `init`; sửa rồi import |
+
+- **Chưa có người import `workflow.bpmn` thì chưa dùng gì cả.** Tới lúc đó task mới chạy không có workflow.
+- File agent của bạn giữ nguyên và Kit gọi chính chúng. Trong `roles.yaml` chúng có `"own_file": true`, chỉ để nói được
+  sửa file nào; công cụ và lệnh theo Kit. Hãy xem lại các mẫu file ở `write`.
+- Kit chạy agent viết, gate, reviewer chỉ đọc, CI, một lần duyệt. Bước lập kế hoạch trước khi code, và agent cần đầu ra
+  của agent khác, được ghi trong báo cáo chứ không vẽ vào `workflow.bpmn`. Lệnh kiểm tra riêng của bạn cũng được ghi lại;
+  gate của Kit chạy thay.
+- Điều kiện Kit không tự xét được (ví dụ "khi hợp đồng nêu vai này") thì reviewer chạy ở mọi task và tốn hơn; hãy thêm
+  [`review.when`](cau-hinh.md#thêm-reviewer) với mẫu file. Review bảo mật của Kit cho file nhạy cảm vẫn chạy; nếu hình đã có
+  reviewer bảo mật của riêng bạn thì đặt `"enabled": false` trong `security_review` để khỏi soát hai lần.
+- Câu trích chứng minh chữ đó có trong file, không chứng minh AI hiểu đúng. Hãy đọc báo cáo trước khi import.
+
 ## Vai chưa có
 
 Vẽ một agent mà `roles.yaml` chưa có thì `check` và màn Workflow báo ngay (K03), và chưa import được file. Hãy mô tả vai

@@ -853,13 +853,77 @@ def workflow_switch(tmp: pathlib.Path, rt) -> None:
         for answer in ("", "none"):
             builtins.input = lambda q="", a=answer: a
             with contextlib.redirect_stdout(io.StringIO()):
-                got.append(ci.ask_workflow("standard"))
+                got.append(ci.ask_workflow("standard", repo))
     finally:
         builtins.input = old
     bare = make_repo(tmp, "noflow", {"pyproject.toml": "[project]\nname='n'\n"})
     sh([sys.executable, str(INIT), "init", "--target", str(bare), "--yes", "--workflow", "none"], bare)
     ok(got == ["standard", "none"] and not (bare / df.CURRENT).exists() and df.verify(bare) == [],
        "setup asks for the workflow, and none leaves the project without one")
+
+
+def redraw_workflow(tmp: pathlib.Path) -> None:
+    """A project with agents of its own: setup draws the way they work, with proof, and leaves their files alone."""
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df  # noqa: PLC0415
+    agent = "---\nname: {n}\ndescription: {d}\ntools: {t}\nmodel: {m}\n---\nDo it our way.\n"
+    files = {"pyproject.toml": "[project]\nname='own'\n", "src/x.py": "x = 1\n",
+             ".github/workflows/ci.yml": "name: ci\non: [push]\njobs:\n  lint:\n    runs-on: x\n",
+             ".github/CODEOWNERS": "# who: @nobody\n/src/ @alex\n",
+             "docs/process.md": "# How we work\n1. `our-planner` writes the plan.\n2. our-coder writes the **change**.\n3. make check must pass.\n"
+                                "4. our-db-reviewer reads every migration.\n5. our-inspector compares the plan with the change.\n6. Alex approves the merge.\n"}
+    for n, d, t, m in (("our-planner", "Plans", "Read, Grep", "opus"), ("our-coder", "Writes: code", "Read, Edit, Bash", "opus"),
+                       ("our-db-reviewer", "Reads migrations", "Read, Grep", "sonnet"), ("our-inspector", "Last look", "Read", "opus"),
+                       ("our-helper", "Helps", "Read, Write", "opus"), ("our-pentester", "Attacks", "Read, Bash", "opus")):
+        files[f".claude/agents/{n}.md"] = agent.format(n=n, d=d, t=t, m=m)
+
+    def step(kind, name, label, quote, file="docs/process.md", **kw):
+        return {"kind": kind, "name": name, "label": label, "file": file, "quote": quote, **kw}
+
+    answer = {"steps": [
+        step("agent", "our-planner", "Plan the work", "our-planner writes the plan."),
+        step("agent", "our-coder", "Write the change", "our-coder writes the change.", write=[".claude/**"]),
+        step("check", "make check", "Run the checks", "make check must pass."),
+        step("agent", "our-db-reviewer", "Review the migrations", "our-db-reviewer reads every migration.", when_files=["migrations/**"]),
+        step("agent", "our-inspector", "Compare with the plan", "our-inspector compares the plan", needs_output_of=["our-planner"]),
+        step("agent", "our-ghost", "Haunt the change", "our-coder writes the change."),
+        step("agent", "our-pentester", "Attack the change", "our-pentester attacks every change."),
+        step("check", "secret", "Read a file outside", "anything at all here", file="../outside.txt"),
+        step("ci", "CI", "Run the pipeline", "make check must pass."),
+        step("agent", "our-helper", "Fix the big ones", "our-coder writes the change.", when="only large work"),
+        step("approve", "Alex", "Approve the merge", "Alex approves the merge.")],
+        "not_in_flow": [{"name": "our-pentester", "why": "Only by hand."}], "max_rounds": 2, "questions": ["Who merges?"]}
+    bin_ = str(fake_claude(tmp, {"workflow-redraw": answer}))
+    repo = make_repo(tmp, "own", files)
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: base"], repo)
+    before = {p: (repo / p).read_bytes() for p in files}
+    r = sh([sys.executable, str(INIT), "redraw", "--target", str(repo)], repo, env={"CLAUDE_BIN": bin_})
+    out = repo / ".cpk/redraw"
+    rep = (out / "report.md").read_text(encoding="utf-8") if (out / "report.md").exists() else ""
+    asis = (out / "as-is.bpmn").read_text(encoding="utf-8") if (out / "as-is.bpmn").exists() else ""
+    back = [re.search(r'targetRef="(\w+)"', x).group(1) for x in re.findall(r"<bpmn:sequenceFlow [^>]*>", asis) if re.search(r'name="(failed|rejected)', x)]
+    ok(r.returncode == 0 and not (repo / ".claude/roles.yaml").exists() and sh(["git", "status", "--porcelain"], repo).stdout == ""
+       and "agent:our-planner Plan the work" in asis and back == ["Activity_agent_2"] * 3 and "step:lint" in asis, f"redraw works before the Kit is installed and changes nothing else ({r.stdout[-200:]}{r.stderr[-300:]})")
+    r = sh([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import cpk_init as c; print(hasattr(c.propose, 'scan'), "
+            "hasattr(c.redraw.describe.propose, 'read_roles'))", str(KIT / "tools/cpk")], repo)
+    ok(r.stdout.split() == ["True", "True"], f"setup and the delivery tools each load their own propose.py ({r.stdout}{r.stderr[-200:]})")
+    ok("our-ghost Haunt the change: no agent file" in rep and "its quote is not in docs/process.md" in rep and "is not in the repository" in rep
+       and "our-ghost" not in asis and "our-pentester" not in asis, "a step without proof in the repository is not drawn, and the report says why")
+    ok("it runs before the first writing agent" in rep and "it writes only for some work" in rep and "it needs the output of our-planner" in rep and "Only by hand." in rep and "Who merges?" in rep,
+       "the report names what the Kit cannot run, the agents outside the flow and the open questions")
+    r = sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes", "--workflow", "from-project"], repo, env={"CLAUDE_BIN": "/nope"})
+    roles = {a["name"]: a for a in load_roles(repo)["agents"]}
+    f = out / "workflow.bpmn"
+    st = df.plan(f, repo)["stages"] if f.exists() else {"build": [], "review": []}
+    ok(r.returncode == 0 and f.exists() and df.check(f, repo)[0] == [] and [b["role"] for b in st["build"]] == ["our-coder"]
+       and [(x["role"], x.get("when")) for x in st["review"]] == [("our-db-reviewer", ["migrations/**"])] and not (repo / df.CURRENT).exists(),
+       f"init --workflow from-project draws what the Kit can run, from the kept answer, and imports nothing ({r.stdout[-300:]}{r.stderr[-300:]})")
+    applied = sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+    ok(all((repo / p).read_bytes() == b for p, b in before.items()) and not list((repo / ".claude/agents").glob("our-*.cpk-new"))
+       and applied.returncode == 0 and "our-planner" not in roles and roles["our-coder"]["write"] and ".claude/**" not in roles["our-coder"]["write"]
+       and roles["our-coder"]["model"] == "opus" and hook(repo, "Write", "our-db-reviewer", file_path=str(repo / "src/x.py")) == 2,
+       "the project's agent files stay as they are; the Kit holds them to safe files, whatever the AI proposed")
 
 
 def four_reviewers(tmp: pathlib.Path) -> None:
@@ -1164,6 +1228,7 @@ def main() -> int:
         own_ci_and_lint(tmp)
         four_reviewers(tmp)
         describe_roles(tmp)
+        redraw_workflow(tmp)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")
