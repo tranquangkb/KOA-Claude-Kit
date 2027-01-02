@@ -119,6 +119,8 @@ version a project records when it installs or upgrades the Kit.
 - README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
 
 ### Fixed
+- GT-SEC fails when the git history is not complete (shallow clone, damaged objects); before, gitleaks scanned only
+  what it could read and passed (`need_history` in `gates/run_gates.sh`).
 - Running a task on a project that had code before the Kit, found by running one whole task on a real project:
   - GT-CLEAN and GT-SEC fail only on what the branch adds (`project.known_findings`, `tools/cpk/known.py`); before, old
     findings failed every task.

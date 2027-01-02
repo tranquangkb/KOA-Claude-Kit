@@ -1000,7 +1000,11 @@ STAMP=$(date +%Y%m%d-%H%M%S); FAIL=0; LOG="$OUT/$STAMP.log"
 need() {{ for t in "$@"; do command -v "$t" >/dev/null 2>&1 || {{ echo "NOT_RUN: $t is not installed"; exit 99; }}; done; }}
 need_py() {{ for m in "$@"; do "$PYTHON" -c "import $m" 2>/dev/null || {{ echo "NOT_RUN: Python package $m is not installed"; exit 99; }}; done; }}
 for_stack() {{ [ -z "$STACKS" ] && return 0; case ",$STACKS," in *",$1,"*) return 0 ;; esac; exit 0; }}
-export -f need need_py for_stack
+need_history() {{
+  [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ] && {{ echo "the git history is not complete (shallow clone), so secrets in older commits would be missed: run git fetch --unshallow"; exit 1; }}
+  git rev-list --objects --all >/dev/null 2>&1 || {{ echo "git cannot read the whole history, so secrets in it would be missed: run git fsck"; exit 1; }}
+}}
+export -f need need_py need_history for_stack
 selected() {{ [ -z "$ONLY" ] || case ",$ONLY," in *",$1,"*) true ;; *) false ;; esac; }}
 blocking() {{ [ -z "$REQUIRE" ] || [ "$1" = GT-GUARD ] || case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; }}
 wanted() {{ [ "$ALL" -eq 1 ] || case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; }}

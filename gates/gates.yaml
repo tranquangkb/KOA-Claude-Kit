@@ -48,7 +48,7 @@ GT-CONTEXT:
 GT-SEC:
   what: "Secure code per OWASP, secret scanning, SAST, vulnerable dependencies, infrastructure config, SBOM."
   run:
-    - "[common] need gitleaks && gitleaks git --redact --no-banner ."
+    - "[common] need gitleaks && need_history && gitleaks git --redact --no-banner ."
     - "[common] need semgrep && semgrep scan --config p/default --error --metrics=off --quiet --exclude=.claude --exclude=tools/cpk --exclude=tools/orchestrator --exclude=tools/status --exclude=tools/delivery --exclude=tools/kb --exclude=tools/koa --exclude=examples"
     - "[common] need trivy && trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs node_modules --quiet ."
     - "[common] need trivy && trivy fs --format cyclonedx --output \"$OUT/sbom.cdx.json\" --quiet ."

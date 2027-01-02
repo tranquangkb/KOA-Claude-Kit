@@ -1208,6 +1208,53 @@ def describe_roles(tmp: pathlib.Path) -> None:
     ok(guard == 2 and run([], CLAUDECODE="1").returncode == 2, "only a person describes a role: the hook and the script refuse Claude")
 
 
+def history_complete(tmp: pathlib.Path) -> None:
+    """GT-SEC fails when git cannot give the whole history: a shallow clone, a missing blob or commit."""
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df
+    text = (KIT / "tools/cpk/library/packs/security/pack.yaml").read_text(encoding="utf-8")
+    pack = json.loads("\n".join(ln for ln in text.splitlines() if not ln.startswith("#")))
+    cmd = next(c for c in pack["gate"]["common"] if "gitleaks git" in c)
+    repo = make_repo(tmp, "hist", {"pyproject.toml": "[project]\nname = 'hist'\nversion = '0'\n", "app/a.py": "a = 1\n", "notes.txt": "one\n"})
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "feat: first"], repo)
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--name", "hist", "--type", "code", "--yes", "--workflow", "none"], tmp)
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: kit"], repo)
+    write(repo, "notes.txt", "two\n")
+    sh(["git", "commit", "-qam", "fix: notes"], repo)
+    script = (repo / "gates/run_gates.sh").read_text(encoding="utf-8")
+    line = next(ln for ln in script.splitlines() if ln.startswith("if selected GT-SEC;"))
+    (repo / "gates/run_gates.sh").write_text(script.replace(line, f"run GT-SEC {shlex.quote(cmd)}"), encoding="utf-8")
+    sh(["git", "commit", "-qam", "chore: probe gate"], repo)
+    bindir = tmp / "hist-bin"
+    write(bindir, "gitleaks", "#!/usr/bin/env bash\necho 'no leaks found'\nexit 0\n")
+    (bindir / "gitleaks").chmod(0o755)
+    env = {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+    old_blob = sh(["git", "rev-parse", "HEAD~2:notes.txt"], repo).stdout.strip()
+    old_commit = sh(["git", "rev-parse", "HEAD~2"], repo).stdout.strip()
+
+    def gate(where):
+        r = sh(["bash", "gates/run_gates.sh", "--only", "GT-SEC", "--task", "H1"], where, env=env).stdout
+        return re.findall(r"^(GT-\S+ [A-Z_]+)", r, re.M), max((where / "evidence/H1").glob("*.log")).read_text(encoding="utf-8")
+
+    got, _ = gate(repo)
+    ok(got == ["GT-SEC PASS"], "GT-SEC passes on a whole history")
+    shallow = tmp / "hist-shallow"
+    sh(["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)], tmp)
+    got, log = gate(shallow)
+    ok(got == ["GT-SEC FAIL"] and "shallow clone" in log, "GT-SEC fails on a shallow clone and says so")
+    for what, name, obj in (("blob", "hist-blob", old_blob), ("commit", "hist-commit", old_commit)):
+        clone = tmp / name
+        sh(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], tmp)
+        loose = clone / ".git/objects" / obj[:2] / obj[2:]
+        existed = loose.exists()
+        loose.unlink(missing_ok=True)
+        got, log = gate(clone)
+        ok(existed and got == ["GT-SEC FAIL"] and "git fsck" in log, f"GT-SEC fails when an older {what} object is missing")
+    ok(df.programs("[common] " + cmd) == ["gitleaks"], "need_history is no step of a gate in the drawn workflow")
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cpk-selftest-"))
     try:
@@ -1420,6 +1467,7 @@ def main() -> int:
         own_ci_and_lint(tmp)
         four_reviewers(tmp)
         existing_project(tmp, rt)
+        history_complete(tmp)
         describe_roles(tmp)
         redraw_workflow(tmp)
         setup_with_ai(tmp)
