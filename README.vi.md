@@ -132,7 +132,7 @@ bằng `gh api` (chỉ đọc) khi `gh` đã đăng nhập. Trang tĩnh (`tools/
 | Skill | `/cpk-init`, `/cpk-kb`, `/cpk-stack`, `/write-task-brief`, `/run-gates` | `.claude/skills/` |
 | Công cụ | khởi tạo, tri thức (KOA), model từng vai và audit agent, orchestrator, trang trạng thái, sinh CI | `tools/` |
 | Chuẩn KOA dùng chung với KOA-M365-Agent | chuẩn tri thức và công cụ kiểm, workflow BPMN, chuẩn đầu ra và mẫu | `tools/koa/`, `templates/koa-output/`, `koa-shared.json` |
-| Self-test | 209 ca | `python3 tools/cpk/selftest.py` |
+| Self-test | 215 ca | `python3 tools/cpk/selftest.py` |
 
 Ngôn ngữ chưa có trong thư viện thành một khung, hoàn thiện bằng `/cpk-stack`.
 

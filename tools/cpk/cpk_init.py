@@ -40,6 +40,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ci_gen import gen_ci  # noqa: E402
 import models  # noqa: E402
+import redraw  # noqa: E402
 import reviewers  # noqa: E402
 import propose  # noqa: E402
 from stacks import READ_ONLY_TOOLS, WRITE_TOOLS, library_dirs, load_library, read_data, skeleton_stack  # noqa: E402
@@ -57,7 +58,7 @@ COPY = {
     "all": [
         ".claude/hooks/block_protected.py", ".claude/hooks/gate_on_stop.py", ".claude/hooks/enforce_roles.py",
         ".claude/README-settings.md", "tools/cpk/py.sh", "tools/cpk/ai.py", "tools/cpk/propose.py",
-        "tools/cpk/proposal_schema.json", "tools/cpk/propose_prompt.md", "tools/cpk/stack_prompt.md",
+        "tools/cpk/proposal_schema.json", "tools/cpk/propose_prompt.md", "tools/cpk/redraw.py", "tools/cpk/redraw_prompt.md", "tools/cpk/redraw_schema.json", "tools/cpk/stack_prompt.md",
         "tools/cpk/start.py", "tools/cpk/plan_schema.json", "tools/cpk/plan_prompt.md",
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
@@ -737,6 +738,8 @@ Tools to install: {needs}.
                 seeds[dest] = sp.read_text(encoding="utf-8")
     h = roles["humans"]
     for ag in roles["agents"]:
+        if ag.get("own_file"):  # the project wrote this agent itself
+            continue
         ro = ag.get("read_only")
         tools = ", ".join(ag["tools"])
         st_names = ", ".join(stacks[s]["name"] for s in ag["stacks"] if s in stacks)
@@ -1087,12 +1090,16 @@ def ask(prompt: str, default: str, interactive: bool) -> str:
     return ans or default
 
 
-WORKFLOWS = ["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "none"]
+WORKFLOWS = ["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "from-project", "none"]
 
 
-def ask_workflow(default: str) -> str:
+def ask_workflow(default: str, target: pathlib.Path) -> str:
     print("Delivery workflow: a drawing (BPMN) decides which agents, gates and approvals each task goes through. With none, "
           "the brief's owner writes and the reviewers check. Change later with tools/delivery/delivery_flow.py.")
+    own = redraw.agents_of(target)
+    if own:
+        print(f"This project has {len(own)} agents of its own: from-project draws the way they work today (one AI call, read-only); "
+              "you check the drawing before it is used.")
     name = ask(f"Delivery workflow ({'/'.join(WORKFLOWS)})", default, True)
     if name not in WORKFLOWS:
         sys.exit("the delivery workflow must be one of: " + ", ".join(WORKFLOWS))
@@ -1269,6 +1276,21 @@ def do_propose(o):
     print(f"Saved the proposal: {out}. Preview: cpk_init.py init --target {o.target} --from-proposal {out} --dry-run --diff")
 
 
+def do_redraw(o):
+    """Draw the workflow the project has; with the Kit installed, a person may also take its agents into roles.yaml."""
+    target = pathlib.Path(o.target).resolve()
+    use_library(target)
+    got = redraw.draw(target, o.lang, o.budget, o.fresh)
+    if not (target / ".claude/roles.yaml").exists():
+        print(f"Read {redraw.OUT}/report.md. To install the Kit with this workflow: cpk_init.py init --target {o.target} --workflow from-project")
+        return
+    if os.environ.get("CLAUDECODE") or not sys.stdin.isatty():
+        print("roles.yaml was not changed: a person runs this at a terminal to take the agents into the Kit")
+        return
+    if input("Add the project's own agents of this flow to roles.yaml and draw workflow.bpmn? Type yes: ").strip().lower() == "yes":
+        sys.exit(redraw.install(target, got, sys.modules[__name__]))
+
+
 def do_init(o):
     target = pathlib.Path(o.target).resolve()
     if target == KIT:
@@ -1309,7 +1331,7 @@ def do_init(o):
     o.approver = o.approver or ask("Who approves (GT-HUMAN, knowledge, task briefs) and receives reports",
                                    git_user(target) or "the approver", interactive)
     if interactive and not getattr(o, "workflow", None) and not (target / ".claude/delivery/WORKFLOW.bpmn").exists():
-        o.workflow = ask_workflow("docs-only" if o.type == "doc" else "standard")
+        o.workflow = ask_workflow("docs-only" if o.type == "doc" else "standard", target)
     o.lang = getattr(o, "lang", None) or ask("Language for people (en, vi, ...)", "en", interactive)
     d = DEFAULTS[o.type]
     raw = o.protected if o.protected is not None else ask("Protected paths (comma-separated)", d["protected"], interactive)
@@ -1327,6 +1349,12 @@ def do_init(o):
     o.protected = list(dict.fromkeys(prot + extra + ALWAYS_PROTECTED))
     o.python = "python" if sys.platform.startswith("win") else "python3"
 
+    drawn = None
+    if getattr(o, "workflow", None) == "from-project":  # before the Kit's own files are there
+        if o.dry_run:
+            print("Dry run: the project's workflow is not read (that is an AI call); cpk_init.py redraw does it alone")
+        else:
+            drawn = redraw.draw(target, o.lang)
     copy_kit(target, o.type, o.name, report, o.dry_run)
     project = gen_project_files(o)
     project[".claude/roles.yaml"] = roles_text(o.roles)
@@ -1355,6 +1383,8 @@ def do_init(o):
     describe(o.roles)
     print(f"  Protected paths: {', '.join(o.protected)}")
     print_report(report)
+    if drawn:
+        redraw.install(target, drawn, sys.modules[__name__])
     print("Next: look for 'TODO' in CLAUDE.md and .claude/rules/project/; merge any .cpk-new files;"
           " run `python tools/cpk/cpk_init.py check --target .`")
 
@@ -1362,7 +1392,7 @@ def do_init(o):
 def seed_workflow(target: pathlib.Path, name: str, by: str, report: dict, dry: bool) -> None:
     """A project with no delivery workflow gets one from a template, built from its own roles and gates."""
     rel = ".claude/delivery/WORKFLOW.bpmn"
-    if name == "none" or (target / rel).exists():
+    if name in ("none", "from-project") or (target / rel).exists():
         return
     sys.path.insert(0, str(KIT / "tools/delivery"))
     import delivery_flow  # noqa: PLC0415
@@ -1797,6 +1827,11 @@ def main():
     s.add_argument("--generator", action="store_true", help="use the stack's official generator (downloads packages) instead of the offline starter")
     s.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
     s.add_argument("--budget", type=float, default=3.0, help="USD cap for each Claude call (default 3)")
+    rd = sub.add_parser("redraw", help="draw the workflow a project already has (one read-only AI call); works before the Kit is installed")
+    rd.add_argument("--target", default=".")
+    rd.add_argument("--lang", choices=sorted(LANGS), default="en", help="language of the questions and conditions")
+    rd.add_argument("--budget", type=float, default=3.0, help="USD cap for the AI call (default 3)")
+    rd.add_argument("--fresh", action="store_true", help="ask again instead of using .cpk/redraw/answer.json")
     i = sub.add_parser("init", help="install the Kit; never overwrites project files")
     i.add_argument("--target", required=True)
     i.add_argument("--name")
@@ -1812,7 +1847,7 @@ def main():
     i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
     for x in (s, i):
         x.add_argument("--workflow", choices=WORKFLOWS, help="delivery workflow template when the project has none "
-                       "(default: standard; docs-only for doc projects); none: do not use one")
+                       "(default: standard; docs-only for doc projects); from-project: drawn from the project's own agents and scripts; none: do not use one")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")
     i.add_argument("--from-proposal", help="use Claude's proposal (cpk_init.py propose), e.g. .cpk/proposal.json")
@@ -1851,7 +1886,7 @@ def main():
     lb.add_argument("--target", default=".")
     o = ap.parse_args()
     {"init": do_init, "check": do_check, "apply": do_apply, "upgrade": do_upgrade, "adopt-stack": do_adopt,
-     "library": do_library, "propose": do_propose, "start": do_start,
+     "library": do_library, "propose": do_propose, "redraw": do_redraw, "start": do_start,
      "models": lambda o: models.do_models(o, sys.modules[__name__]), "audit": do_audit}[o.cmd](o)
 
 

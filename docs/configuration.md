@@ -27,7 +27,7 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 | `project` | name, type, measure command, `lang` (language for people) |
 | `stack` | stacks, root folder, file globs, commands for GT-BUILD, GT-CLEAN, coverage |
 | `packs` | packs turned on |
-| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `job` (instructions of a writing role), `review` ([Add a reviewer](#add-a-reviewer)) |
+| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `job` (instructions of a writing role), `own_file` (the project wrote the agent file; the Kit does not generate it), `review` ([Add a reviewer](#add-a-reviewer)) |
 | `token` | token and cost caps ([Tokens and cost](operations.md#tokens-and-cost)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |

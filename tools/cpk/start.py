@@ -459,7 +459,7 @@ def run(o: argparse.Namespace, ci) -> None:
             if o.models not in ci.models.PROFILES:
                 sys.exit("model profile must be save, balanced or quality")
         if not o.workflow and not (target / ".claude/delivery/WORKFLOW.bpmn").exists():
-            o.workflow = ci.ask_workflow("docs-only" if all(s["id"] == "docs" for s in prop["stacks"]) else "standard")
+            o.workflow = ci.ask_workflow("docs-only" if all(s["id"] == "docs" for s in prop["stacks"]) else "standard", target)
         if input("Write all of this? [y/N]: ").strip().lower() not in ("y", "yes"):
             print("Nothing written. Answers kept in .cpk/start/.")
             return

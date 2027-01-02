@@ -80,6 +80,35 @@ The workflow is optional. Without it, the brief's owner writes, and the reviewer
 - A task that has started stays as it started. The brief's line comes before the project's switch.
 - `on` checks the drawing again and refuses one with a problem.
 
+## Draw the workflow a project already has
+
+For a project that has its own agents, scripts or rules for how work gets merged. It works before the Kit is installed:
+
+```
+python3 tools/cpk/cpk_init.py redraw --target ../my-project                          # only look
+python3 tools/cpk/cpk_init.py init --target ../my-project --workflow from-project    # install the Kit with it
+```
+
+One read-only AI call (about 1 USD on a repository of 700 files) finds the order of the steps. Each step must name a file
+and a quote from it; the Kit looks the quote up, and a step without it is not drawn. In `.cpk/redraw/`:
+
+| File | What |
+|---|---|
+| `report.md` | every step with its proof, whether the Kit can run it, the agents outside the flow, questions only you can answer |
+| `as-is.bpmn` | the whole process as it is, to look at; it cannot be imported |
+| `workflow.bpmn` | the part the Kit can run, after `init`; edit it, then import it |
+
+- **Nothing is used before a person imports `workflow.bpmn`.** Until then new tasks run without a workflow.
+- Your agent files stay as they are and the Kit calls them. In `roles.yaml` they have `"own_file": true`, which only says
+  which files they may change; the Kit's tools and commands apply. Check the `write` patterns.
+- The Kit runs writers, gates, read-only reviewers, CI, one approval. Planning before the code, and an agent that needs
+  another agent's output, are listed in the report and not drawn in `workflow.bpmn`. Your own check commands are listed
+  too; the Kit's gates run in their place.
+- A condition the Kit cannot decide (for example "when the contract names this role") means the reviewer runs on every
+  task and costs more; give it [`review.when`](configuration.md#add-a-reviewer) with file patterns. The Kit's security
+  review of sensitive files also runs; with a security reviewer of your own in the drawing, set `"enabled": false` in `security_review` so it is not done twice.
+- The quote proves that the text is there, not that the AI read it right. Read the report before you import.
+
 ## A role that does not exist yet
 
 Draw an agent that `roles.yaml` does not have and `check` and the Workflow page say so (K03); the file cannot be
