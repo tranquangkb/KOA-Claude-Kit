@@ -1069,6 +1069,7 @@ def setup_with_ai(tmp: pathlib.Path) -> None:
        f"init adds its hooks and deny rules to the project's settings and allows nothing new ({r.stdout[-200:]}{r.stderr[-300:]})")
     ign = (repo / ".gitignore").read_text(encoding="utf-8")
     ok(ign.endswith("data/\n!/spec/\n") and "/.cpk-runs/" in ign and "coverage.out" not in ign and (repo / ".gitattributes").read_text(encoding="utf-8").endswith("*.sql text eol=lf\n")
+       and "/state/TRIED.md merge=union\n" in (repo / ".gitattributes").read_text(encoding="utf-8")
        and (repo / "CLAUDE.md").read_text(encoding="utf-8") == files["CLAUDE.md"] and (repo / "CLAUDE.md.cpk-new").exists(),
        "the Kit's ignore lines go before the project's, never hide a committed file; without --ai CLAUDE.md stays as it is")
     sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
@@ -1286,7 +1287,9 @@ if "--json-schema" in a:
 if os.environ.get("CPK_HOOK_PROBE"):
     pathlib.Path(os.environ["CPK_HOOK_PROBE"]).touch()
 pathlib.Path("app", ("bad-" if m == "bad" else "") + task + ".txt").write_text("x\\n")
-subprocess.run(["git", "add", "app"]); subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "feat: " + task])
+with open("OPEN.md", "a") as f:  # as real agents do, while the orchestrator writes its own rows in the main checkout
+    f.write(f"| note of {task} |\\n")
+subprocess.run(["git", "add", "app", "OPEN.md"]); subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "feat: " + task])
 out()
 """)
     fake.chmod(0o755)
@@ -1321,7 +1324,7 @@ out()
     ok(calls == [] and st["tasks"]["T003"]["status"] == "waiting_human"
        and sh(["git", "merge-base", "--is-ancestor", "main", "task/T003"], repo).returncode == 0,
        f"a waiting task is rebased when main moved and keeps its review ({calls}, {r.stdout[-400:]}, {r.stderr[-300:]})")
-    sh(["git", "merge", "--ff-only", "task/T003"], repo)  # the person's step
+    sh(["git", "merge", "--ff-only", "--autostash", "task/T003"], repo)  # the person's step
     mode("T004", "crash in review")
     r, st, calls = queue("run")
     ok(calls == ["T004 write crash in review", "T004 review crash in review", "T004 review"]
@@ -1370,6 +1373,17 @@ out()
     ok(calls == [] and "--budget" in r.stdout, "no task starts above the budget of the run")
     with rt.only_one("selftest") as a, rt.only_one("selftest") as b:
         ok(a and not b, "a second run of the orchestrator in the same project is refused")
+    for side in ("one", "two"):  # two tasks that ran side by side, each with its own note at the end of the same files
+        sh(["git", "worktree", "add", "-q", str(tmp / side), "-b", side, "main"], repo)
+        for f in ("OPEN.md", "state/TRIED.md"):
+            with open(tmp / side / f, "a", encoding="utf-8") as h:
+                h.write(f"| note of {side} |\n")
+        sh(["git", "add", "OPEN.md", "state/TRIED.md"], tmp / side)
+        sh(["git", "commit", "-qm", f"chore: {side}"], tmp / side)
+    r = sh(["git", "rebase", "one"], tmp / "two")
+    both = [(tmp / "two" / f).read_text(encoding="utf-8") for f in ("OPEN.md", "state/TRIED.md")]
+    ok(r.returncode == 0 and all("note of one" in x and "note of two" in x and "<<<<" not in x for x in both),
+       f"two tasks that both add a line to OPEN.md and state/TRIED.md do not conflict ({r.stderr[-300:]})")
     brief("T007", "T009")
     brief("T009", "T007")
     r, st, calls = queue("run")

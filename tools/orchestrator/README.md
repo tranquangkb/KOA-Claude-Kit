@@ -27,7 +27,7 @@ python tools/orchestrator/run_queue.py run            # all approved tasks, in t
    Reviewers declared in `.claude/roles.yaml` (`review`: focus, when) run after the general one when the change touches
    their files; see [Add a reviewer](../../docs/configuration.md#add-a-reviewer).
 7. Review PASS: rebase onto `main`, run all gates again when `main` had moved, check every required gate PASSed for this commit, then
-   `git merge --ff-only`. A task that requires GT-HUMAN waits for the approver.
+   `git merge --ff-only --autostash`. A task that requires GT-HUMAN waits for the approver.
 With a delivery workflow (`.claude/delivery/WORKFLOW.bpmn`, copied to `evidence/T###/workflow.bpmn` when the task
 starts), steps 3, 4 and 6 follow the drawing: the writing agents run one after another, or one parallel split runs
 its branches in worktrees `../wt-T###-partN` (branch `task/T###-partN`, at most `max_parallel` at once, each limited
