@@ -129,6 +129,7 @@ version a project records when it installs or upgrades the Kit.
     not undo; `apply` replaces the old ones, and the rules for `*.min.js` and `*.map` are gone. A uv project's worktree gets its packages, and the writers may run pytest, ruff and mypy through uv.
   - A worktree `../wt-T###` of another project is no longer used by mistake.
   - `init` puts no README into a folder the project already had, and the Kit's shared pre-commit hooks run on every commit.
+  - A typed `yes` is understood when the terminal sends codes along with it; an unclear answer is asked again.
   - GT-COVERAGE, which runs all tests again, runs when asked (`project.coverage_when`). pip-audit reads `uv.lock`.
 - Files the coverage gate leaves (`.coverage`, `coverage.out`...) no longer stop a task or get committed by an agent in a
   project whose `.gitignore` does not name them.

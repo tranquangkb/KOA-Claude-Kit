@@ -1355,7 +1355,7 @@ def do_redraw(o):
     if os.environ.get("CLAUDECODE") or not sys.stdin.isatty():
         print("roles.yaml was not changed: a person runs this at a terminal to take the agents into the Kit")
         return
-    if input("Add the project's own agents of this flow to roles.yaml and draw workflow.bpmn? Type yes: ").strip().lower() == "yes":
+    if redraw.df.said_yes("Add the project's own agents of this flow to roles.yaml and draw workflow.bpmn?"):
         sys.exit(redraw.install(target, got, sys.modules[__name__]))
 
 
@@ -1475,7 +1475,7 @@ def do_init(o):
         show_diff(target, {**project, **kit})
     if got:
         show_merges(target, {**project, **kit})
-        if interactive and input("Write all of this? Type yes: ").strip().lower() != "yes" or not interactive and not o.yes:
+        if interactive and not redraw.df.said_yes("Write all of this?") or not interactive and not o.yes:
             print(f"Nothing written outside {setup_ai.OUT}/ and {redraw.OUT}/. Run again with --yes to write it; the AI's answer is reused.")
             return
         report["asked"] = True

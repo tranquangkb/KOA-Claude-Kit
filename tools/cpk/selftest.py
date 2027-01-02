@@ -1071,6 +1071,23 @@ def existing_project(tmp: pathlib.Path, rt) -> None:
             strict.append(None)
     ok(strict == [None] * 3, "secrets, vulnerable packages and mixed commands are never compared")
 
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import builtins
+    import contextlib
+    import io
+    import delivery_flow as df
+    real, said = builtins.input, []
+    try:
+        for typed in (["\x1b[Iyes"], ["yees\x08\x08\x08es"], ["yse", "yes"], ["no"], [""], ["\x1b[I"], ["yes please"] * 3, ["ye"] * 3 + ["yes"]):
+            left = iter(typed)
+            builtins.input = lambda q="", left=left: next(left)
+            with contextlib.redirect_stdout(io.StringIO()):
+                said.append(df.said_yes("Sure?"))
+    finally:
+        builtins.input = real
+    ok(said == [True, True, True, False, False, False, False, False],
+       "a typed yes is understood with terminal codes around it, asked again when unclear, and nothing else counts")
+
     text = log_filter.clean("\x1b[32mok\x1b[39m\r\n10%\r100%\n\x1b]0;t\x07DB_PASSWORD=\x1b[1mhunter2xyz\x1b[0m\x00\n")
     ok(text.startswith("ok\n100%\n") and "hunter2xyz" not in text and not any(c < " " and c not in "\n\t" for c in text),
        "a gate log holds no colour codes, and a colour does not hide a password from the filter")

@@ -848,7 +848,7 @@ def switch(on: bool, by: str) -> int:
     if not sys.stdin.isatty():
         print("on and off ask a person to confirm at a terminal; nothing was changed")
         return 1
-    if input(f"Turn the delivery workflow {'on' if on else 'off'} for new tasks? Type yes: ").strip().lower() != "yes":
+    if not said_yes(f"Turn the delivery workflow {'on' if on else 'off'} for new tasks?"):
         print("nothing was changed")
         return 1
     if on:
@@ -858,6 +858,21 @@ def switch(on: bool, by: str) -> int:
     approvals_row(by, version(CURRENT), "on" if on else "off", "used for new tasks" if on else "not used for new tasks")
     print(f"The delivery workflow is {'on' if on else 'off; the drawing is kept'}. Tasks already running stay as they started.")
     return 0
+
+
+def said_yes(question: str) -> bool:
+    """Only a typed yes counts. A terminal or an input method can send codes and backspaces along with the letters: they
+    are taken out, and an answer that is neither yes nor no is asked again, showing what was read."""
+    for _ in range(3):
+        raw = input(f"{question} Type yes: ")
+        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1bO?.", "", raw)
+        while re.search(r"[^\x08\x7f][\x08\x7f]", text):
+            text = re.sub(r"[^\x08\x7f][\x08\x7f]", "", text, count=1)
+        text = "".join(c for c in text if c.isprintable()).strip().lower()
+        if text in ("yes", "no", "n", ""):
+            return text == "yes"
+        print(f"That was read as {raw[:40]!a}. Type yes, or press Enter to stop.")
+    return False
 
 
 def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
@@ -871,8 +886,7 @@ def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
         print("import and init ask a person to confirm at a terminal; nothing was changed")
         return 1
     ver = version(src)
-    answer = input(f"Make {src} (version {ver}) the delivery workflow for new tasks? Type yes: ").strip().lower()
-    if answer != "yes":
+    if not said_yes(f"Make {src} (version {ver}) the delivery workflow for new tasks?"):
         print("nothing was changed")
         return 1
     DIR.mkdir(parents=True, exist_ok=True)
