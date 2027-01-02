@@ -30,6 +30,8 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 | `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `job` (instructions of a writing role), `own_file` (the project wrote the agent file; the Kit does not generate it), `review` ([Add a reviewer](#add-a-reviewer)) |
 | `token` | token and cost caps ([Tokens and cost](operations.md#tokens-and-cost)) |
 | `sandbox` | `enabled`, `allowed_domains` |
+| `project.known_findings` | `base`: a GT-CLEAN or GT-SEC check that fails is run again on the commit the branch started from, and only new findings fail the gate (`tools/cpk/known.py`). `init` sets it when the project has code already. Compared: ruff, vulture, jscpd, semgrep, bandit. Secrets and vulnerable packages always fail. Left out: every finding fails |
+| `project.coverage_when` | `task`: GT-COVERAGE runs when a brief requires it, with `--only GT-COVERAGE`, and in the CI the Kit generates. `init` sets it when the project has code already, because it runs all tests again. Left out: every full run |
 | `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |
 | `shared_write`, `enforce`, `humans` | files every role may edit; hook mode; approver, merger, report recipient |
 | `models` | model profile and whether the approver confirmed it ([Model per role](operations.md#model-per-role)) |

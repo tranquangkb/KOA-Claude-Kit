@@ -74,6 +74,7 @@ The orchestrator creates worktree `../wt-T004` on branch `task/T004`, calls the 
 (sandbox per role when on), runs the gates, sends the log back to the same session on failure (at most `max_rounds`,
 default 3), calls the read-only reviewer, the security-reviewer when sensitive files changed, rebases onto `main`, runs
 all gates again and fast-forwards. A stop at any step writes one row to `OPEN.md` with the evidence path.
+When `../wt-T004` belongs to another project, the worktree is `../<this folder>-wt-T004`.
 
 Try the flow without spending: `CLAUDE_BIN=/path/to/fake-claude python3 tools/orchestrator/run_task.py T004` (a script
 that prints JSON like `claude -p --output-format json`). Details: `tools/orchestrator/README.md`.

@@ -74,6 +74,8 @@ into `kb/` or sending them to Claude; to keep `kb/sources/` out of git, add it t
   child programs are invisible to them, so the orchestrator checks the whole branch's diff before the gates and before
   merging. The sandbox blocks them in unattended runs on macOS, Linux, WSL2; in sessions with a person only with
   `--sandbox`; plain Windows has none.
+- In the sandbox, tools can read installed packages and build output (`node_modules`, `.venv`, `dist`...), which Read may
+  not; packages stay read-only. The uv, pip, npm and Go caches are the task's own (`.cpk-runs/<task>/cache`).
 - The sandbox covers Bash only; Edit and Write are covered by permissions and hooks; MCP and hooks are not sandboxed.
   It is not a complete security boundary: long unattended runs belong in a container or VM.
 - GT-HUMAN has no code that blocks: approval is a person's step.

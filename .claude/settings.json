@@ -13,7 +13,6 @@
       "Edit(.claude/hooks/**)",
       "Write(.claude/hooks/**)",
       "Read(./node_modules/**)",
-      "Read(./**/node_modules/**)",
       "Read(./.venv/**)",
       "Read(./venv/**)",
       "Read(./dist/**)",
@@ -21,9 +20,7 @@
       "Read(./target/**)",
       "Read(./coverage/**)",
       "Read(./.next/**)",
-      "Read(./.terraform/**)",
-      "Read(./**/*.min.js)",
-      "Read(./**/*.map)"
+      "Read(./.terraform/**)"
     ],
     "allow": [
       "Bash(bandit *)",

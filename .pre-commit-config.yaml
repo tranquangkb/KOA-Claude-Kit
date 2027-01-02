@@ -20,14 +20,17 @@ repos:
         entry: "bash -c 'command -v gitleaks >/dev/null || { echo \"skipped: gitleaks is not installed\"; exit 0; }; gitleaks git --pre-commit --staged --redact --no-banner'"
         language: system
         pass_filenames: false
+        always_run: true
       - id: context-budget
         name: always-loaded context (GT-CONTEXT)
         entry: bash tools/cpk/py.sh tools/cpk/context_budget.py
         language: system
         pass_filenames: false
-        files: '^(CLAUDE(\.local)?\.md|\.claude/(CLAUDE\.md|rules/.*|skills/.*/SKILL\.md))$'
+        always_run: true
       - id: commit-msg
         name: commit message (Conventional Commits)
-        entry: bash tools/cpk/py.sh tools/cpk/check_commit_msg.py --file
+        entry: bash tools/cpk/py.sh tools/cpk/check_commit_msg.py --editmsg
         language: system
+        pass_filenames: false
+        always_run: true
         stages: [commit-msg]

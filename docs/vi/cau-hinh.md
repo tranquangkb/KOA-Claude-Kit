@@ -30,6 +30,8 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `job` (hướng dẫn cho vai ghi file), `own_file` (dự án tự viết file agent; Kit không sinh ra), `review` ([Thêm reviewer](#thêm-reviewer)) |
 | `token` | trần token và tiền ([Token và chi phí](van-hanh.md#token-và-chi-phí)) |
 | `sandbox` | `enabled`, `allowed_domains` |
+| `project.known_findings` | `base`: lệnh kiểm tra của GT-CLEAN hay GT-SEC bị trượt thì chạy lại trên commit gốc của nhánh, gate chỉ trượt khi có lỗi mới (`tools/cpk/known.py`). `init` đặt sẵn khi dự án đã có code. So sánh được: ruff, vulture, jscpd, semgrep, bandit. Lộ bí mật và gói có lỗ hổng luôn trượt. Bỏ dòng này: lỗi nào cũng trượt |
+| `project.coverage_when` | `task`: GT-COVERAGE chạy khi đề bài yêu cầu, khi gọi `--only GT-COVERAGE`, và trong CI do Kit sinh. `init` đặt sẵn khi dự án đã có code, vì gate này chạy lại toàn bộ test. Bỏ dòng này: chạy ở mọi lượt đầy đủ |
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
 | `shared_write`, `enforce`, `humans` | file mọi vai được sửa; chế độ hook; người duyệt, người gộp, người nhận báo cáo |
 | `models` | hồ sơ model và người duyệt đã xác nhận chưa ([Model cho từng vai](van-hanh.md#model-cho-từng-vai)) |

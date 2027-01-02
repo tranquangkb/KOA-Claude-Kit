@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check commit messages and PR titles against Conventional Commits (https://www.conventionalcommits.org/).
 
-  python tools/cpk/check_commit_msg.py --file .git/COMMIT_EDITMSG    # pre-commit commit-msg hook
+  python tools/cpk/check_commit_msg.py --editmsg            # pre-commit commit-msg hook
+  python tools/cpk/check_commit_msg.py --file message.txt
   python tools/cpk/check_commit_msg.py --range main..HEAD            # gate GT-COMMIT; PR_TITLE in the environment is checked too
 Valid: `type(scope)!: description`, type in TYPES; orchestrator commits `T001: ...` are accepted too.
 """
@@ -22,9 +23,12 @@ def bad(subject: str) -> bool:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--file")
+    ap.add_argument("--editmsg", action="store_true", help="the message git is about to commit (commit-msg hook)")
     ap.add_argument("--range")
     o = ap.parse_args()
     subjects = []
+    if o.editmsg:
+        o.file = subprocess.run(["git", "rev-parse", "--git-path", "COMMIT_EDITMSG"], capture_output=True, text=True).stdout.strip()
     if o.file:
         lines = [l for l in open(o.file, encoding="utf-8").read().splitlines() if l.strip() and not l.startswith("#")]
         subjects = lines[:1]

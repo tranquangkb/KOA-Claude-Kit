@@ -27,7 +27,9 @@
   "project": {
     "name": "inventory-api",
     "type": "code",
-    "lang": "en"
+    "lang": "en",
+    "known_findings": "base",
+    "coverage_when": "task"
   },
   "stack": [
     {
