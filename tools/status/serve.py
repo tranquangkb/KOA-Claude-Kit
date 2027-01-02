@@ -15,7 +15,6 @@ works without a server.
 from __future__ import annotations
 
 import argparse
-import csv
 import datetime as dt
 import hashlib
 import html
@@ -415,41 +414,44 @@ def workflow_info(path: pathlib.Path) -> dict:
 
 
 def estimate(plan: dict) -> dict:
-    """What one run of the workflow costs, from the agent runs already in state/effort.csv: the average tokens and
-    USD of each role, summed over the agent sessions the workflow starts (repair rounds not counted)."""
-    rows = []
-    f = ROOT / "state/effort.csv"
-    if f.is_file():
-        with open(f, encoding="utf-8") as fh:
-            for r in csv.reader(fh):
-                try:
-                    rows.append((r[2], float(r[4] or 0) + float(r[5] or 0), float(r[6] or 0), max(1, int(float(r[3] or 1)))))
-                except (IndexError, ValueError):
-                    continue  # the header, or a row with no numbers
-    st = plan.get("stages") or {}
-    writers = [a["role"] for b in st.get("build", []) for a in ([b] if b["kind"] == "agent" else [x for br in b["branches"] for x in br])]
-    roles = writers + [r["role"] for r in st.get("review", [])]
-    at_once = max([len(b["branches"]) for b in st.get("build", []) if b["kind"] == "parallel"] or [1])
-    avg = {}
-    for role in set(roles):
-        mine = [(t, u, n) for rl, t, u, n in rows if rl == role]  # a row can sum several runs (its runs column)
-        runs = sum(n for _, _, n in mine)
-        if runs:
-            avg[role] = (sum(t for t, _, _ in mine) / runs, sum(u for _, u, _ in mine) / runs, runs)
-    known = [r for r in roles if r in avg]
-    return {"sessions": len(roles), "writers": len(writers), "at_once": at_once,
-            "tokens": round(sum(avg[r][0] for r in known)), "usd": round(sum(avg[r][1] for r in known), 2),
-            "runs": sum(avg[r][2] for r in set(known)), "no_history": sorted(set(roles) - set(avg))}
+    """What one run of the workflow costs, from state/effort.csv (tools/delivery/delivery_flow.py estimate)."""
+    return delivery().estimate(plan, ROOT)
 
 
 def approvals_table() -> list[list[str]]:
     return build_status.table_rows(build_status.read(ROOT / ".claude/delivery/APPROVALS.md"))
 
 
+def _clean(v):
+    if isinstance(v, str):
+        return redact(v)
+    if isinstance(v, list):
+        return [_clean(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items()}
+    return v
+
+
+def workflow_review() -> dict | None:
+    """The last AI review of a proposed workflow (tools/delivery/propose.py): the local record in .cpk/live/ when it is
+    newer, else the newest report that came in with a merged proposal (.claude/delivery/reviews/)."""
+    cands = [ROOT / ".cpk/live/workflow-review.json"] + sorted((ROOT / ".claude/delivery/reviews").glob("*.json"))
+    cands = [f for f in cands if f.is_file()]
+    if not cands:
+        return None
+    f = max(cands, key=lambda p: p.stat().st_mtime)
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    data.pop("report", None)
+    return _clean({**data, "source": f.relative_to(ROOT).as_posix()})
+
+
 def workflow_current() -> dict:
     f = ROOT / ".claude/delivery/WORKFLOW.bpmn"
     info = workflow_info(f) if f.is_file() else {"version": "", "problems": [], "model": None, "plan": None}
-    return {"exists": f.is_file(), **info, "approvals": approvals_table(),
+    return {"exists": f.is_file(), **info, "approvals": approvals_table(), "review": workflow_review(),
             "templates": [{"name": k, "what": v} for k, v in delivery().TEMPLATES.items()]}
 
 
