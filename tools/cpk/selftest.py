@@ -1353,6 +1353,19 @@ out()
     ok(r.returncode == 1 and [st["tasks"].get(x, {}).get("status") for x in ("T007", "T008", "T009")] == ["blocked", "blocked", None]
        and calls.count("T007 write resume bad") == 2 and "Gates failed 3 rounds" in r.stderr and "a person looks first" in r.stdout,
        f"a task gets its repair rounds, and after two blocked tasks the queue ends ({calls}, {r.stdout[-300:]})")
+    usd = [ln.split(",")[6] for ln in (repo / "state/effort.csv").read_text(encoding="utf-8").splitlines() if ",T007," in ln]
+    ok(len(usd) == 3 and sum(map(float, usd)) == 0.5, f"a resumed session reports its total so far: only what is new is counted ({usd})")
+    tool = write(tmp, "fakebin/gitleaks", "#!/bin/sh\ncase \"$*\" in *main..HEAD*) exit ${FAKE_OWN:-0};; esac\nexit 1\n") or tmp / "fakebin/gitleaks"
+    tool.chmod(0o755)
+    path = os.environ["PATH"]
+    os.environ["PATH"] = f"{tool.parent}{os.pathsep}{path}"
+    old, more = rt.secrets_from_before(repo, "GT-SEC FAIL (x)\n"), rt.secrets_from_before(repo, "GT-SEC FAIL (x)\nGT-BUILD FAIL (x)\n")
+    os.environ["FAKE_OWN"] = "1"
+    own = rt.secrets_from_before(repo, "GT-SEC FAIL (x)\n")
+    del os.environ["FAKE_OWN"]
+    os.environ["PATH"] = path
+    ok((old, more, own) == (True, False, False),
+       "secrets that were in the history before the task go to a person at once; a task's own secret goes back to the agent")
     r, st, calls = queue("run", "--only", "T007,T009", "--budget", "0")
     ok(calls == [] and "--budget" in r.stdout, "no task starts above the budget of the run")
     with rt.only_one("selftest") as a, rt.only_one("selftest") as b:

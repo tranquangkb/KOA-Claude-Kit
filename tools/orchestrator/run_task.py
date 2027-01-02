@@ -635,9 +635,11 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
                        input=stdin if stdin is not None else "")  # never let claude -p wait on the terminal's stdin
     try:
         out = json.loads(r.stdout)
+        out["total_cost_usd"] = cost = run_cost(task, out, bool(resume))
         live_agent(task, agent, run_id, "done" if not out.get("is_error") else "failed", prompt,
                    out.get("result") or "", run_facts(out))
-    except (json.JSONDecodeError, AttributeError):
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        cost = None
         live_agent(task, agent, run_id, "failed", prompt, (r.stdout + r.stderr)[-4000:])
     try:
         data = json.loads(r.stdout)
@@ -649,7 +651,7 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
         text=data.get("result") or "",
         structured=data.get("structured_output"),
         session_id=data.get("session_id"),
-        cost=data.get("total_cost_usd"),
+        cost=cost,
         usage=data.get("usage") or {},
         duration_ms=data.get("duration_ms") or 0,
         denials=data.get("permission_denials") or [],
@@ -660,6 +662,20 @@ def call_claude(prompt, cwd, *, agent, allowed, disallowed=(), mode="acceptEdits
         # Out of turns or budget: no retry; API errors: retry once.
         res.transient = not str(reason).startswith(("error_max_turns", "error_max_budget"))
     return res
+
+
+def run_cost(task: str, out: dict, resumed: bool) -> float | None:
+    """USD of this run alone. A resumed session answers with its total since the start, so what it had before is taken off."""
+    total, sid = out.get("total_cost_usd"), out.get("session_id")
+    if total is None or not sid or not task:
+        return total
+    with LOCK:
+        st = read_state()
+        seen = st.setdefault("tasks", {}).setdefault(task, {}).setdefault("session_usd", {})
+        before = seen.get(sid, 0) if resumed else 0
+        seen[sid] = total
+        _write_state(st)
+    return total - before if total >= before else total
 
 
 def run_facts(out: dict) -> dict:
@@ -1002,6 +1018,16 @@ def failed_gates(log_tail: str) -> list[str]:
     return re.findall(r"^(GT-[A-Z0-9-]+) FAIL", log_tail, re.M)
 
 
+def secrets_from_before(wt, log_tail: str) -> bool:
+    """GT-SEC is the only gate that fails, gitleaks found secrets in the git history, and none of them is in a commit
+    of this task. No agent can repair that: old commits stay, and only a person may say that a value is not a secret."""
+    if failed_gates(log_tail) != ["GT-SEC"] or not shutil.which("gitleaks"):
+        return False
+    found = [sh(["gitleaks", "git", "--redact", "--no-banner", *opts, "."], cwd=wt, check=False).returncode
+             for opts in ([], ["--log-opts=main..HEAD"])]
+    return found == [1, 0]
+
+
 def task_workflow(task: str) -> dict | None:
     """The delivery workflow this task follows: the version it started with (evidence/<task>/workflow.bpmn), else the
     current .claude/delivery/WORKFLOW.bpmn, copied there now. A new version reaches new tasks only. None when the
@@ -1135,6 +1161,10 @@ def main(task, resume=False):
             log_run(task, role, res, "gate_pass" if passed else "gate_fail")
         if passed:
             break
+        if secrets_from_before(wt, log_tail):
+            stop(task, "GT-SEC fails on secrets in the git history from before this task: no agent can repair that",
+                 "See where: gitleaks git --redact -v . Revoke a real secret. For a value that is not a secret, the approver "
+                 "adds its fingerprint to .gitleaksignore on main. Then run_task.py with --resume")
     else:
         stop(task, f"Gates failed {MAX_ROUNDS} rounds", f"See evidence/{task}/")
 
