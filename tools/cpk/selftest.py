@@ -1218,10 +1218,10 @@ def task_queue(tmp: pathlib.Path, rt) -> None:
     """run_queue.py with a fake claude: order by dependency, the usage limit, a crash, a person's merge, a moved main."""
     if sys.platform.startswith("win"):
         return
-    import limits  # noqa: PLC0415
+    import usage_limit  # noqa: PLC0415
     now = dt.datetime(2027, 1, 2, 12, 0, tzinfo=dt.timezone.utc).timestamp()
     h = 3600
-    ok([limits.reset_time(x, now) for x in (
+    ok([usage_limit.reset_time(x, now) for x in (
         "success: You've hit your session limit · resets 3pm (UTC)", "Claude usage limit reached|%d" % (now + h),
         "weekly limit reached, resets Jan 5, 9:30am (UTC)", "You've hit your limit · resets 11am (UTC)", "usage limit reached",
         "API Error 500", "the rate limiter test fails")]
@@ -1230,6 +1230,12 @@ def task_queue(tmp: pathlib.Path, rt) -> None:
     repo = make_repo(tmp, "queue", {"app/a.txt": "a\n", "check.sh": "! ls app | grep -q bad\n"})
     sh([sys.executable, str(INIT), "init", "--target", str(repo), "--name", "queue", "--type", "code", "--yes", "--workflow", "none",
         "--build", "bash check.sh", "--packs", "token"], tmp)
+    taken = make_repo(tmp, "taken", {"app/a.txt": "a\n", "tools/orchestrator/usage_limit.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(taken), "--name", "taken", "--type", "code", "--yes", "--workflow", "none"], tmp)
+    r = sh([sys.executable, str(INIT), "check", "--target", str(taken)], tmp)
+    ok(r.returncode == 1 and "usage_limit.py: the project has a file of its own" in r.stdout
+       and (taken / "tools/orchestrator/usage_limit.py").read_text() == "x = 1\n",
+       f"check fails when a file of the project stands where the Kit's program needs its own ({r.stdout[-300:]})")
     owner = next(a["name"] for a in load_roles(repo)["agents"] if not a.get("read_only") and a["name"] != "tester")
 
     def brief(tid, needs="nothing", gates=("GT-BUILD", "GT-REVIEW"), status="approved"):

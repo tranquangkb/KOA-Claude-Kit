@@ -114,6 +114,7 @@ version a project records when it installs or upgrades the Kit.
 ### Changed
 - The gates do not run a second time before the merge when `main` has not moved: they have just passed for that commit.
 - One orchestrator run at a time in a project; a second one is refused.
+- `cpk_init.py check` fails when a file of the project stands where a program of the Kit needs its own file.
 - `gates/koa-gate-map.yaml`: the module names K00-K14 are the package's (for example K08 is Review and Assurance, not
   planning), taken from KOA-M365-Agent's spec, which is checked against the package core; the package file name and
   the unverified hash are removed. KOA's version is 0.7.0, as in KOA-M365-Agent (`KOA_VERSION` in `koa.py`).

@@ -87,7 +87,7 @@ COPY = {
         ".claude/workflows/fix-failing-tests.js",
         "templates/prompts/coder.md", "templates/prompts/repair.md", "templates/prompts/reviewer.md",
         "templates/prompts/security-reviewer.md",
-        "tools/orchestrator/run_task.py", "tools/orchestrator/run_queue.py", "tools/orchestrator/limits.py",
+        "tools/orchestrator/run_task.py", "tools/orchestrator/run_queue.py", "tools/orchestrator/usage_limit.py",
         "tools/orchestrator/review_schema.json",
         "tools/orchestrator/README.md", ".github/workflows/claude.yml", ".github/dependabot.yml",
     ],
@@ -1895,7 +1895,15 @@ def do_check(o):
             notes.append(f".claude/roles.yaml cannot be read: {e}")
     if not (target / "kb/knowledge.json").exists():
         notes.append("kb/ has no knowledge yet: run `cpk_init.py start` or the skill /cpk-kb")
-    leftovers = sorted(str(p.relative_to(target)) for p in target.rglob("*.cpk-new"))
+    leftovers = sorted(p.relative_to(target).as_posix() for p in target.rglob("*.cpk-new"))
+    try:
+        written = json.loads((target / ".cpk/generated.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        written = {}
+    for f in (x.removesuffix(".cpk-new") for x in leftovers):
+        if f.startswith("tools/") and f.endswith(".py") and f not in written:
+            missing.append(f"{f}: the project has a file of its own at this path, so the Kit's program that needs it cannot run; "
+                           f"move the project's file, then run upgrade")
     if leftovers:
         notes.append(f"{len(leftovers)} .cpk-new file(s) not merged: " + ", ".join(leftovers[:5]))
 

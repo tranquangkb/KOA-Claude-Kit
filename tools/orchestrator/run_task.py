@@ -51,7 +51,7 @@ except ImportError:  # an older Kit layer without tools/status/live.py
 sys.path.insert(0, str(ROOT / "tools/cpk"))
 import reviewers  # noqa: E402  (the extra reviewers of roles.yaml)
 sys.path.insert(0, str(ROOT / "tools/orchestrator"))
-import limits  # noqa: E402
+import usage_limit  # noqa: E402
 STATE = ROOT / "tools/orchestrator/state.json"
 SCHEMA = ROOT / "tools/orchestrator/review_schema.json"
 CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
@@ -709,7 +709,7 @@ def call_with_retry(*args, **kw) -> Result:
     for _ in range(LIMIT_WAITS):
         if res.ok:
             break
-        until = limits.reset_time(res.error, time.time())
+        until = usage_limit.reset_time(res.error, time.time())
         if until and WAIT_FOR_LIMIT:
             if res.cost:  # what it did before the limit was paid for
                 log_run(task, kw["agent"], res, "usage_limit")
