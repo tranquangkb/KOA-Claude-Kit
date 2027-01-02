@@ -50,7 +50,8 @@ The orchestrator follows the path from the start event along the "passed" and "a
 2. **Gates**: `gate:` steps, run by `gates/run_gates.sh`; every gate of the drawing is required. A failed gate goes
    back along its fail path to the agent it points at, which repairs the joined work (at most `max_rounds` rounds).
 3. **Reviews**: `agent:` steps of read-only roles (reviewer, security-reviewer). With none drawn, the reviewer still
-   runs when the task brief requires GT-REVIEW.
+   runs when the task brief requires GT-REVIEW. A drawn reviewer runs on every task; the reviewers that roles.yaml
+   declares come after the drawn ones ([Add a reviewer](configuration.md#add-a-reviewer)).
 4. **CI and approvals**: `ci:` shows the GitHub Actions run of the pushed branch (the orchestrator does not wait for
    it); `approve:` makes the task wait for the approver before the merge.
 

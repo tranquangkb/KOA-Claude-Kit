@@ -49,7 +49,8 @@ Orchestrator đi theo đường từ sự kiện bắt đầu, theo các nhánh 
 2. **Gate**: các bước `gate:`, chạy bằng `gates/run_gates.sh`; mọi gate trong hình đều bắt buộc. Gate trượt thì đi
    theo nhánh trượt về agent mà nhánh đó trỏ tới, agent này sửa phần đã gộp (tối đa `max_rounds` vòng).
 3. **Review**: các bước `agent:` của vai chỉ đọc (reviewer, security-reviewer). Không vẽ review nào thì reviewer vẫn
-   chạy khi task brief yêu cầu GT-REVIEW.
+   chạy khi task brief yêu cầu GT-REVIEW. Reviewer được vẽ thì chạy ở mọi task; các reviewer khai trong roles.yaml chạy
+   sau các vai được vẽ ([Thêm reviewer](cau-hinh.md#thêm-reviewer)).
 4. **CI và duyệt**: `ci:` hiện lượt GitHub Actions của nhánh đã đẩy (orchestrator không chờ); `approve:` làm task chờ
    người duyệt trước khi merge.
 

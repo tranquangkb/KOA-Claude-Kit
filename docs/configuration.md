@@ -27,7 +27,7 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 | `project` | name, type, measure command, `lang` (language for people) |
 | `stack` | stacks, root folder, file globs, commands for GT-BUILD, GT-CLEAN, coverage |
 | `packs` | packs turned on |
-| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns` |
+| `agents` | roles: `write` (may edit), `tools`, `allow` (exact Bash commands), `model`, `effort`, `max_turns`, `review` ([Add a reviewer](#add-a-reviewer)) |
 | `token` | token and cost caps ([Tokens and cost](operations.md#tokens-and-cost)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (sensitive file patterns) |
@@ -37,6 +37,29 @@ each pack `tools/cpk/library/packs/<id>/`. Search order: `<project>/.cpk/` > `$C
 
 Run `apply` after a change (for models, `cpk_init.py models` does both). Examples: switch the tester's model to sonnet, allow one more command for a role, add a
 folder a role may edit, turn off the sandbox.
+
+### Add a reviewer
+
+Every task gets the general `reviewer`, and sensitive files call `security-reviewer`. To look at one concern in depth
+(architecture, tests, data isolation...), add a role to `agents` in `.claude/roles.yaml`, then run `apply`:
+
+```json
+{"name": "arch-reviewer", "read_only": true, "model": "sonnet", "keep_model": true,
+ "review": {"focus": "Module boundaries: src/core never imports src/web. ADRs match the code.",
+            "when": ["src/**", "docs/adr/**"]}}
+```
+
+- `focus` (required): what it checks first. It is added to the agent file and to the review prompt.
+- `when`: file patterns; the orchestrator calls it only when a changed file matches one. Leave it out to review every
+  task. A reviewer that was not called is named in the output and in `state.json` (`reviewers_not_called`).
+- `model`: each reviewer has its own. `keep_model` keeps it when a [model profile](operations.md#model-per-role) is applied;
+  without it the role follows the profile's reviewer model.
+- `reviewer` itself may have a `focus` too, but no `when`. `security-reviewer` keeps its own `security_review.triggers`.
+- Reviewers run one after another in read-only sessions; the first FAIL stops the task, so the ones after it do not
+  run. Answers: `evidence/<task>/review.json` (the first) and `review-<role>.json`. Each one costs about as much as
+  the general review, so use `when`.
+- A wrong setting (a misspelt key, `when` that is not a list, a role that is not `read_only`) makes `apply` refuse and
+  the orchestrator stop before any agent runs.
 
 ### Add a stack
 
@@ -62,7 +85,7 @@ folder a role may edit, turn off the sandbox.
 | GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | per pack | packs |
 | GT-GUARD | no protected path changed against `main` | shared |
 | GT-SCOPE | changed files stay in the role's scope | orchestrator |
-| GT-REVIEW | reviewer PASS (and security-reviewer when it ran) | orchestrator |
+| GT-REVIEW | reviewer PASS (and security-reviewer and the declared reviewers that ran) | orchestrator |
 | GT-HUMAN | the approver: a task that requires it stops before merging; the approver merges | person |
 
 ```bash

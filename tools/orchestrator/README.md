@@ -22,6 +22,8 @@ python tools/orchestrator/run_task.py T001
    file, criteria, gate evidence and the diff as input. The reviewer answers JSON per `review_schema.json`
    (`--json-schema`), saved in `evidence/T###/review.json`. Unreadable or FAIL: stop and write `OPEN.md`.
    With the security pack on and sensitive files changed, `security-reviewer` runs too.
+   Reviewers declared in `.claude/roles.yaml` (`review`: focus, when) run after the general one when the change touches
+   their files; see [Add a reviewer](../../docs/configuration.md#add-a-reviewer).
 7. Review PASS: rebase onto `main`, run all gates again, check every required gate PASSed for this commit, then
    `git merge --ff-only`. A task that requires GT-HUMAN waits for the approver.
 With a delivery workflow (`.claude/delivery/WORKFLOW.bpmn`, copied to `evidence/T###/workflow.bpmn` when the task

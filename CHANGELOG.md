@@ -7,6 +7,11 @@ version a project records when it installs or upgrades the Kit.
 ## [Unreleased]
 
 ### Added
+- Reviewers per project: a read-only role in `roles.yaml` with `review` (`focus`, and `when`: the files that call it)
+  becomes an extra reviewer with its own model; the general reviewer may have a focus too. Wrong settings are refused
+  by `apply` and stop the orchestrator before any agent runs; a reviewer that was not called is named
+  (`tools/cpk/reviewers.py`). Without such a role, tasks are reviewed as before. The progress page shows the first
+  review that is not PASS.
 - One KOA standard shared with [KOA-M365-Agent](https://github.com/tranquangkb/KOA-M365-Agent): the knowledge standard,
   its templates and example pack (`tools/koa/standard/`), `tools/koa/check_knowledge.py` (checks KC-01 to KC-20),
   `tools/koa/koa_bpmn.py`, the output standard and four document templates (`templates/koa-output/`) are the same as
