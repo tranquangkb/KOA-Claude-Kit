@@ -63,6 +63,23 @@ The orchestrator follows the path from the start event along the "passed" and "a
 The task brief's own required gates still apply. Without a workflow file, the brief's owner writes and the reviewer
 reviews, as before.
 
+## Use it or not
+
+The workflow is optional. Without it, the brief's owner writes, and the reviewer and the reviewers of `roles.yaml` review.
+
+| For | Use it | Do not use it |
+|---|---|---|
+| a new project | setup asks for a template, or `--workflow standard` | answer `none`, or `--workflow none` |
+| a project that has one | `python3 tools/delivery/delivery_flow.py on --by "Name"` | `python3 tools/delivery/delivery_flow.py off --by "Name"` |
+| one task | `workflow: on` at the top of its brief | `workflow: off` at the top of its brief |
+
+- `off` keeps the drawing and its versions. Both commands ask for `yes` at a terminal and add a row to `APPROVALS.md`;
+  Claude cannot run them. The Workflow page shows whether it is in use.
+- **With `off`, the gates and the approval that only the drawing requires are no longer required**: what the brief lists
+  under Required gates counts, so add GT-HUMAN there when the merge must wait for you. `off` names them before it asks.
+- A task that has started stays as it started. The brief's line comes before the project's switch.
+- `on` checks the drawing again and refuses one with a problem.
+
 ## A role that does not exist yet
 
 Draw an agent that `roles.yaml` does not have and `check` and the Workflow page say so (K03); the file cannot be

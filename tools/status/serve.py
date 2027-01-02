@@ -452,7 +452,7 @@ def workflow_review() -> dict | None:
 def workflow_current() -> dict:
     f = ROOT / ".claude/delivery/WORKFLOW.bpmn"
     info = workflow_info(f) if f.is_file() else {"version": "", "problems": [], "model": None, "plan": None}
-    return {"exists": f.is_file(), **info, "approvals": approvals_table(), "review": workflow_review(),
+    return {"exists": f.is_file(), "on": delivery().is_on(ROOT), **info, "approvals": approvals_table(), "review": workflow_review(),
             "templates": [{"name": k, "what": v} for k, v in delivery().TEMPLATES.items()]}
 
 
@@ -460,7 +460,7 @@ def workflow_for_task(task: str) -> dict:
     kept = ROOT / "evidence" / task / "workflow.bpmn"
     cur = ROOT / ".claude/delivery/WORKFLOW.bpmn"
     f = kept if kept.is_file() else cur
-    if not f.is_file():
+    if not f.is_file() or not delivery().for_task(task, ROOT)[0]:
         return {"exists": False}
     return {"exists": True, "kept": f == kept, **workflow_info(f)}
 
