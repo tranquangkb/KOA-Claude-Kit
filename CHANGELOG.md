@@ -127,6 +127,10 @@ version a project records when it installs or upgrades the Kit.
 - README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
 
 ### Fixed
+- The cost of a repair round counted the whole session again: a resumed Claude session reports its total so far, and only
+  the new part is recorded now (`state/effort.csv`, budgets, the progress page).
+- A task whose only failed gate is GT-SEC, on secrets that were in the git history before it, goes to a person at once;
+  before, the agent spent its repair rounds on something it cannot repair. The gate itself is as strict as before.
 - GT-SEC fails when the git history is not complete (shallow clone, damaged objects); before, gitleaks scanned only
   what it could read and passed (`need_history` in `gates/run_gates.sh`).
 - The progress page shows the gate results, logs and diagram of a task that still runs in its worktree (it read the main
