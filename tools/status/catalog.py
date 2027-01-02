@@ -19,7 +19,7 @@ OUT_FILE = re.compile(r'(?:"?\$OUT"?|evidence/\$\{TASK[^}]*\})/([\w.-]+)')
 ORCH_TEXT = {  # what the orchestrator's own gates check, when gates.yaml does not say
     "GT-IN": "the task brief is approved and has the 7 COMPACT_V3 fields",
     "GT-SCOPE": "every file the task branch changes is inside the role's write scope and outside the protected paths",
-    "GT-REVIEW": "the reviewer agent (read-only session) passes the change; security-reviewer too for sensitive files",
+    "GT-REVIEW": "the reviewer agent (read-only session) passes the change; security-reviewer too for sensitive files, and the reviewers roles.yaml declares",
     "GT-HUMAN": "a person approves before the merge",
 }
 ORCH_OUT = {"GT-IN": [], "GT-SCOPE": ["evidence/{task}/summary.md"], "GT-REVIEW": ["evidence/{task}/review.json"],

@@ -4,7 +4,8 @@
 A role's kind decides its model in each profile:
   writer   - writes code or documents for one stack (coder, backend-python, frontend-react...)
   tester   - adds tests and runs gates; work is routine and checked by the gates
-  reviewer - reads one task's changes and decides; a miss here costs most, so it gets the strongest model
+  reviewer - reads one task's changes and decides; a miss here costs most, so it gets the strongest model (also the
+             reviewers a project declares with "review"; "keep_model": true keeps a model chosen by hand)
   checker  - other read-only roles (security-reviewer, stack checkers...)
 
 Profiles (relative cost only; prices change, see https://docs.anthropic.com/en/docs/about-claude/pricing):
@@ -57,6 +58,8 @@ def kind(agent: dict) -> str:
     if name == "tester":
         return "tester"
     if name in ("reviewer", "security-reviewer", "pentester"):
+        return "reviewer"
+    if "review" in agent:  # declared as a reviewer in roles.yaml (reviewers.py)
         return "reviewer"
     if agent.get("read_only"):
         return "checker"

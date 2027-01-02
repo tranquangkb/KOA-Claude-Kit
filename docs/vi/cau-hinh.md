@@ -27,7 +27,7 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `project` | tên, loại, lệnh đo, `lang` (ngôn ngữ viết cho người) |
 | `stack` | stack, thư mục gốc, mẫu file, lệnh cho GT-BUILD, GT-CLEAN, độ phủ |
 | `packs` | gói đang bật |
-| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns` |
+| `agents` | vai: `write` (được sửa), `tools`, `allow` (lệnh Bash cụ thể), `model`, `effort`, `max_turns`, `review` ([Thêm reviewer](#thêm-reviewer)) |
 | `token` | trần token và tiền ([Token và chi phí](van-hanh.md#token-và-chi-phí)) |
 | `sandbox` | `enabled`, `allowed_domains` |
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
@@ -36,6 +36,29 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 
 Sửa xong chạy `apply` (riêng model thì `cpk_init.py models` làm cả hai). Ví dụ: đổi model của tester sang sonnet, cho một vai chạy thêm một lệnh, thêm thư mục được
 sửa, tắt sandbox.
+
+### Thêm reviewer
+
+Task nào cũng có `reviewer` chung, còn file nhạy cảm thì gọi `security-reviewer`. Muốn soát kỹ một mặt (kiến trúc,
+test, cách ly dữ liệu...), thêm một vai vào `agents` trong `.claude/roles.yaml` rồi chạy `apply`:
+
+```json
+{"name": "arch-reviewer", "read_only": true, "model": "sonnet", "keep_model": true,
+ "review": {"focus": "Module boundaries: src/core never imports src/web. ADRs match the code.",
+            "when": ["src/**", "docs/adr/**"]}}
+```
+
+- `focus` (bắt buộc): vai này kiểm gì trước. Nội dung được đưa vào file agent và vào câu lệnh review.
+- `when`: mẫu file; orchestrator chỉ gọi khi có file đổi khớp một mẫu. Bỏ trống khóa này thì soát mọi task. Reviewer
+  không được gọi sẽ được nêu tên khi chạy và trong `state.json` (`reviewers_not_called`).
+- `model`: mỗi reviewer một model. `keep_model` giữ nguyên model khi áp [hồ sơ model](van-hanh.md#model-cho-từng-vai);
+  không có khóa này thì theo model reviewer của hồ sơ.
+- Chính `reviewer` cũng đặt được `focus`, nhưng không có `when`. `security-reviewer` vẫn dùng `security_review.triggers`.
+- Các reviewer chạy lần lượt trong phiên chỉ đọc; FAIL đầu tiên dừng task nên các vai sau không chạy. Kết quả:
+  `evidence/<task>/review.json` (vai đầu) và `review-<vai>.json`. Mỗi vai tốn gần bằng lượt review chung, nên hãy dùng
+  `when`.
+- Khai sai (gõ nhầm khóa, `when` không phải danh sách, vai không `read_only`) thì `apply` từ chối, còn orchestrator
+  dừng trước khi chạy agent nào.
 
 ### Thêm stack
 
@@ -61,7 +84,7 @@ sửa, tắt sandbox.
 | GT-SEC, GT-PERF, GT-PENTEST, GT-LICENSE, GT-A11Y | theo gói | gói |
 | GT-GUARD | không đụng vùng cấm so với `main` | chung |
 | GT-SCOPE | file đổi nằm trong phạm vi của vai | orchestrator |
-| GT-REVIEW | reviewer PASS (và security-reviewer nếu có chạy) | orchestrator |
+| GT-REVIEW | reviewer PASS (và security-reviewer, các reviewer khai thêm nếu có chạy) | orchestrator |
 | GT-HUMAN | người duyệt: task đòi gate này thì dừng trước khi gộp; người duyệt tự gộp | người |
 
 ```bash

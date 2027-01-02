@@ -43,6 +43,8 @@ try:
     import live  # live logs for the progress page (tools/status/serve.py); plain files, no model call
 except ImportError:  # an older Kit layer without tools/status/live.py
     live = None
+sys.path.insert(0, str(ROOT / "tools/cpk"))
+import reviewers  # noqa: E402  (the extra reviewers of roles.yaml)
 STATE = ROOT / "tools/orchestrator/state.json"
 SCHEMA = ROOT / "tools/orchestrator/review_schema.json"
 CLAUDE = os.environ.get("CLAUDE_BIN", "claude")
@@ -618,6 +620,37 @@ def parse_review(res: Result):
     return data
 
 
+def declared_reviewers(wt, roles: dict) -> tuple[list[str], list[str]]:
+    """The extra reviewers of roles.yaml: those this change calls, and those whose review.when matches no changed file."""
+    changed = branch_files(wt)
+    called, skipped = [], []
+    for a in reviewers.extra(roles):
+        when = a["review"].get("when")
+        hit = when is None or any(glob_re(g).match(f) for g in when for f in changed)
+        (called if hit else skipped).append(a["name"])
+    return called, skipped
+
+
+def run_review(task: str, wt, who: str, prompt: str, out: str, field: str, label: str, **extra) -> None:
+    """One read-only review session. Its answer goes to evidence/<task>/<out>; anything but PASS stops the task."""
+    check_budget(task)
+    res = call_with_retry(prompt, wt, agent=who, allowed=REVIEW_TOOLS, disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk",
+                          schema=SCHEMA.read_text(), stdin=review_input(task, wt))
+    guard_protected(task, wt, who, record=False)
+    review = parse_review(res) if res.ok else None
+    log_run(task, who, res, review["verdict"].lower() if review else "review_error")
+    record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
+    # A review is valid only for this commit; changed code makes it STALE.
+    record.update(reviewed_sha=code_sha(wt), reviewer=who, **extra)
+    path = f"evidence/{task}/{out}"
+    (ROOT / path).write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    update_state(task, **{field: review["verdict"] if review else "error"})
+    if review is None:
+        stop(task, f"{label}: {who} returned nothing readable: {res.error[:120]}", f"See {path}")
+    if review["verdict"] != "PASS":
+        stop(task, f"{label} FAIL ({who}): {review.get('reasons', '')[:120]}", f"See {path}", status="review_fail")
+
+
 # ---------- main flow ----------
 
 # ---------- running the agent steps of the delivery workflow ----------
@@ -785,6 +818,10 @@ def task_workflow(task: str) -> dict | None:
 def main(task):
     os.environ["CPK_TASK"] = task  # agents and hooks log this task's progress (tools/status/live.py)
     b = parse_brief(task)
+    wrong = reviewers.problems(load_roles())
+    if wrong:  # before any agent runs: a reviewer that cannot be called must not be skipped in silence
+        stop(task, f"roles.yaml has wrong review settings: {'; '.join(wrong)}",
+             "The approver fixes .claude/roles.yaml, then runs cpk_init.py apply")
     flow = task_workflow(task)
     if flow:  # the workflow's gates are required too; an approval step waits for the approver before the merge
         both = [g.strip() for g in b.gates.split(",") if g.strip()] + flow["gates"]
@@ -856,55 +893,30 @@ def main(task):
     if uncommitted(wt):
         stop(task, "The worktree has uncommitted changes after the gates", "Check the worktree, commit or discard the changes")
 
-    # Reviews: each read-only step the workflow draws (the reviewer when there is no workflow), in a new read-only
-    # session, JSON per schema. A workflow with no review step still gets the reviewer when the brief requires GT-REVIEW.
-    reviewers = [r["role"] for r in plan.get("review", [])]
-    if not reviewers and "GT-REVIEW" in [g.strip() for g in b.gates.split(",")]:
-        reviewers = ["reviewer"]
-    if not reviewers:
+    # Reviews: each read-only step the workflow draws (the reviewer when there is no workflow), then the reviewers
+    # declared in roles.yaml that this change calls. A workflow with no review step still gets the reviewer when the
+    # brief requires GT-REVIEW.
+    drawn = [r["role"] for r in plan.get("review", [])]
+    if not drawn and "GT-REVIEW" in [g.strip() for g in b.gates.split(",")]:
+        drawn = ["reviewer"]
+    called, skipped = declared_reviewers(wt, roles)
+    todo = list(dict.fromkeys(drawn + called))
+    skipped = [n for n in skipped if n not in todo]
+    update_state(task, reviewers=todo, reviewers_not_called=skipped)
+    if skipped:
+        print(f"{task}: not called, no changed file matches review.when: {', '.join(skipped)}")
+    if not todo:
         live_event(task, "review", note="the delivery workflow draws no review step")
-    for k, who in enumerate(reviewers):
-        check_budget(task)
-        review_prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common)
-        res = call_with_retry(review_prompt, wt, agent=who, allowed=REVIEW_TOOLS,
-                              disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(),
-                              stdin=review_input(task, wt))
-        guard_protected(task, wt, "Reviewer", record=False)
-        review = parse_review(res) if res.ok else None
-        log_run(task, who, res, review["verdict"].lower() if review else "review_error")
-        record = dict(review or {"error": res.error, "raw": res.text[-3000:]})
-        record["reviewed_sha"] = code_sha(wt)  # a review is valid only for this commit; changed code makes it STALE
-        record["reviewer"] = who
-        (ROOT / f"evidence/{task}/review{'' if k == 0 else '-' + who}.json").write_text(
-            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if review is None:
-            stop(task, f"The reviewer ({who}) returned nothing readable", f"See evidence/{task}/review.json")
-        update_state(task, review=review["verdict"])
-        if review["verdict"] != "PASS":
-            stop(task, f"Review FAIL ({who}): {review.get('reasons', '')[:120]}", f"See evidence/{task}/review.json",
-                 status="review_fail")
+    for k, who in enumerate(todo):
+        prompt = fill("reviewer", evidence_dir=f"evidence/{task}/", **common) + reviewers.focus_text(roles, who)
+        run_review(task, wt, who, prompt, f"review{'' if k == 0 else '-' + who}.json", "review", "Review")
 
     # Automatic security review: security pack on and the change touches sensitive files (security_review.triggers).
     sec_agent = roles.get("security_review", {}).get("agent", "security-reviewer")
     hits = sensitive_changes(wt, roles) if "security" in roles.get("packs", []) else []
     if hits and roles.get("security_review", {}).get("enabled", True):
-        check_budget(task)
-        sec_prompt = fill("security-reviewer", evidence_dir=f"evidence/{task}/",
-                          sensitive_files=", ".join(hits[:20]), **common)
-        res = call_with_retry(sec_prompt, wt, agent=sec_agent, allowed=REVIEW_TOOLS,
-                              disallowed=EDIT_TOOLS + ["Bash"], mode="dontAsk", schema=SCHEMA.read_text(),
-                              stdin=review_input(task, wt))
-        guard_protected(task, wt, "Security-reviewer", record=False)
-        sec = parse_review(res) if res.ok else None
-        log_run(task, sec_agent, res, sec["verdict"].lower() if sec else "review_error")
-        rec = dict(sec or {"error": res.error, "raw": res.text[-3000:]})
-        rec.update(reviewed_sha=code_sha(wt), files=hits)
-        (ROOT / f"evidence/{task}/security-review.json").write_text(
-            json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        update_state(task, security_review=sec["verdict"] if sec else "error")
-        if sec is None or sec["verdict"] != "PASS":
-            stop(task, f"Security review FAIL: {(sec or {}).get('reasons', res.error or '')[:120]}",
-                 f"Xem evidence/{task}/security-review.json", status="review_fail")
+        prompt = fill("security-reviewer", evidence_dir=f"evidence/{task}/", sensitive_files=", ".join(hits[:20]), **common)
+        run_review(task, wt, sec_agent, prompt, "security-review.json", "security_review", "Security review", files=hits)
 
     # Sequential merge: rebase onto the latest main, run all gates, then fast-forward.
     if sh(["git", "rebase", "main"], cwd=wt, check=False).returncode != 0:

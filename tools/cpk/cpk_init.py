@@ -40,6 +40,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ci_gen import gen_ci  # noqa: E402
 import models  # noqa: E402
+import reviewers  # noqa: E402
 import propose  # noqa: E402
 from stacks import READ_ONLY_TOOLS, WRITE_TOOLS, library_dirs, load_library, read_data, skeleton_stack  # noqa: E402
 
@@ -61,7 +62,7 @@ COPY = {
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
         "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/log_filter.py",
-        "tools/cpk/worktree_paths.py", "tools/cpk/selftest.py",
+        "tools/cpk/worktree_paths.py", "tools/cpk/reviewers.py", "tools/cpk/selftest.py",
         "tools/koa/koa.py", "tools/koa/knowledge_schema.json", "tools/koa/extract_prompt.md",
         "tools/koa/koa_pack.py", "tools/koa/check_knowledge.py", "tools/koa/koa_bpmn.py", "tools/koa/workflow.py",
         "tools/koa/standard/", "templates/koa-output/",
@@ -594,7 +595,7 @@ def add_detected(roles: dict, found: list[dict]) -> list[str]:
         roles["stack"].append(entry)
         add_stack_agent(agents, s, entry)
         for a in agents.values():
-            if a["name"] in ("tester", "reviewer") or a.get("pack"):
+            if a["name"] in ("tester", "reviewer") or a.get("pack") or "review" in a:
                 if s["id"] not in a["stacks"]:
                     a["stacks"].append(s["id"])
         added.append(f"{entry['name']} ({s['root']})")
@@ -614,6 +615,8 @@ ROLES_HEADER = """# Project layer: the source of truth for tech stacks, quality 
 #   reliability, privacy); each adds rules, a gate and sometimes a role.
 # agents: roles; write = folders it may edit, tools, model = haiku | sonnet | opus | inherit,
 #   effort = low | medium | high | xhigh | max, max_turns, allow = Bash commands it may run.
+#   review (read-only roles) = an extra reviewer: {"focus": what it looks at, "when": [file patterns that call it]};
+#   no "when" = every task. keep_model = true keeps its model when a model profile is applied.
 # token: limits of the token pack: claude_md_lines, always_loaded_tokens (GT-CONTEXT), trim_lines (output filter hook),
 #   max_turns and max_budget_usd per unattended run, task_budget_usd per task (the orchestrator stops, writes OPEN.md).
 #   audit_every_runs: the orchestrator writes the agent audit (cost, retries, suggestions) every N runs; 0 = off.
@@ -743,6 +746,8 @@ Tools to install: {needs}.
         if ag.get("pack"):
             body = PACKS.get(ag["pack"], {}).get("agent", {}).get("body", "")
             body = f"Pack {ag['pack']}. Rules: `.claude/rules/kit/pack-{ag['pack']}.md`.\n\n{body}"
+            if "review" in ag:
+                body += f"\n\nYour focus: {ag['review']['focus'].strip()}"
             if not ro and ag.get("write"):
                 body += "\n\nYou may write only: " + ", ".join(f"`{w}`" for w in ag["write"]) + "."
         elif ag["name"] == "reviewer":
@@ -753,11 +758,12 @@ Check in this order:
 2. Every condition under Acceptance in the task brief is met.
 3. The base rules `.claude/rules/kit/15-clean-code.md`, the stack rules {rules}{', the pack rules ' + packs_rules if packs_rules else ''} and `.claude/rules/project/` are followed.
 4. Tests really check what the task asks for; no existing test was weakened to pass.
-5. Gate evidence belongs to the current commit (not STALE).
+5. Gate evidence belongs to the current commit (not STALE).{chr(10) + "6. Your focus: " + ag["review"]["focus"].strip() if "review" in ag else ""}
 
 Return PASS or FAIL with a list of issues (file:line, severity, suggested fix)."""
         elif ro:
-            body = f"""You check; you edit no file. Stack: {st_names}. Follow {rules}.
+            focus = f"\n\nYour focus: {ag['review']['focus'].strip()}\n" if "review" in ag else ""
+            body = f"""You check; you edit no file. Stack: {st_names}. Follow {rules}.{focus}
 Return a list of issues (file, place, severity, suggestion) and a PASS or FAIL verdict."""
         else:
             write = "\n".join(f"- `{w}`" for w in ag["write"]) or "- (none)"
@@ -866,7 +872,8 @@ def gen_gates(roles: dict, prot: list[str]) -> dict[str, str]:
         lines += [f"    - {json.dumps(f'[{t}] {c}', ensure_ascii=False)}" for t, c in s["items"]]
         lines += [f"  when: {json.dumps(when, ensure_ascii=False)}", f"  ci: {'yes' if s['ci'] else 'no'}"]
     lines += ["GT-GUARD:", '  run: "no change to files in .claude/protected-paths.txt compared with the base branch"',
-              "GT-REVIEW:", '  who: "reviewer agent, separate read-only session' + ('; plus security-reviewer when the security pack is on' if 'security' in roles.get('packs', []) else '') + '"',
+              "GT-REVIEW:", '  who: "reviewer agent, separate read-only session' + ('; plus security-reviewer when the security pack is on' if 'security' in roles.get('packs', []) else '')
+              + "".join(f"; {a['name']} " + ("for some files (review.when)" if "when" in a["review"] else "on every task") for a in reviewers.extra(roles)) + '"',
               "GT-HUMAN:", f"  who: {json.dumps(who, ensure_ascii=False)}", f"  when: {json.dumps(human, ensure_ascii=False)}"]
     guard_re = "|".join(p.rstrip("/").replace(".", r"\.") for p in prot if "*" not in p)
     body = []
@@ -1415,6 +1422,10 @@ def do_apply(o):
         sys.exit("No .claude/roles.yaml yet: run init (or start) first")
     use_library(target)
     roles = load_roles(path)
+    wrong = reviewers.problems(roles)
+    if wrong:
+        sys.exit("roles.yaml has wrong review settings, nothing written:\n- " + "\n- ".join(wrong))
+    reviewers.fill_defaults(roles, READ_ONLY_TOOLS)
     report = getattr(o, "report", None) or new_report()
     changed = []
     roles["project"].setdefault("lang", "en")
@@ -1568,6 +1579,7 @@ def do_check(o):
             roles = load_roles(rp)
             if roles.get("humans", {}).get("approver") in (None, "", "the approver"):
                 notes.append("roles.yaml humans.approver is not set to a person: set it, then run apply")
+            notes += [f"roles.yaml review settings: {p}" for p in reviewers.problems(roles)]
             for ag in roles.get("agents", []):
                 if not (target / f".claude/agents/{ag['name']}.md").exists():
                     missing.append(f".claude/agents/{ag['name']}.md (role in roles.yaml)")

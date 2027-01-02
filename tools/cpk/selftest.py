@@ -492,6 +492,142 @@ def gates_and_review(tmp: pathlib.Path, mono: pathlib.Path, rt) -> None:
        "a diff that is too long says so first and names the files that were cut")
 
 
+def declared_reviewers(tmp: pathlib.Path, rt) -> None:
+    """Reviewers a project adds in roles.yaml ("review"): generated, called for their files, and never skipped in silence."""
+    repo = make_repo(tmp, "revs", {"pyproject.toml": "[project]\nname='r'\n", "r/x.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    path = repo / ".claude/roles.yaml"
+    roles = load_roles(repo)
+    plain = json.dumps(roles)
+    extra = [
+        {"name": "iso-reviewer", "read_only": True, "model": "sonnet", "keep_model": True,
+         "review": {"focus": "Tenant isolation {braces} stay.", "when": ["r/db/**", "**/*.sql"]}},
+        {"name": "arch-reviewer", "read_only": True, "review": {"focus": "Module boundaries."}}]
+
+    def save(agents) -> None:
+        path.write_text(json.dumps({**roles, "agents": agents}), encoding="utf-8")
+
+    def apply():
+        return sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo)
+
+    base = roles["agents"]
+    save(base + extra)
+    r = apply()
+    md = (repo / ".claude/agents/iso-reviewer.md")
+    text = md.read_text(encoding="utf-8") if md.exists() else ""
+    ok(r.returncode == 0 and "Your focus: Tenant isolation {braces} stay." in text and "model: sonnet" in text
+       and "Edit" not in text.split("---")[1] and (repo / ".claude/agents/arch-reviewer.md").exists(),
+       "a reviewer added to roles.yaml with few fields becomes a read-only agent with its focus and model")
+    sh([sys.executable, str(INIT), "models", "--target", str(repo), "--profile", "quality", "--yes"], repo)
+    kinds = {a["name"]: a["model"] for a in load_roles(repo)["agents"]}
+    ok(kinds["iso-reviewer"] == "sonnet" and kinds["arch-reviewer"] == "opus",
+       "a model profile treats it as a reviewer, and keep_model keeps the model chosen by hand")
+    ok(hook(repo, "Write", "iso-reviewer", file_path=str(repo / "r/x.py")) == 2, "a declared reviewer cannot write")
+    bad = {
+        "when is one string": {"focus": "x", "when": "r/**"}, "when is empty": {"focus": "x", "when": []},
+        "no focus": {"when": ["r/**"]}, "a misspelt key": {"focus": "x", "wen": ["r/**"]}, "not an object": "x"}
+    left = []
+    for what, rv in bad.items():
+        save(base + [{"name": "iso-reviewer", "read_only": True, "review": rv}])
+        if apply().returncode == 0:
+            left.append(what)
+    save(base + [{"name": "iso-reviewer", "review": {"focus": "x"}}])
+    if apply().returncode == 0:
+        left.append("not read-only")
+    save([{**a, "review": {"focus": "x", "when": ["r/**"]}} if a["name"] in ("reviewer", "security-reviewer") else a for a in base])
+    if apply().returncode == 0:
+        left.append("when on the general reviewer")
+    ok(not left, f"apply refuses wrong review settings ({left or 'all refused'})")
+
+    # The orchestrator, whole run with a fake Claude: who is called, with what, and what a FAIL does.
+    save([{**a, "review": {"focus": "Tests that prove it."}} if a["name"] == "reviewer" else a for a in base] + extra)
+    apply()
+    gates = repo / "gates/run_gates.sh"
+    gates.write_text("#!/usr/bin/env bash\nmkdir -p evidence/$2\n"
+                     "printf '## run sha=%s\\nGT-BUILD PASS\\n' \"$(git rev-parse HEAD)\" >> evidence/$2/summary.md\n", encoding="utf-8")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: base"], repo)
+    keep = {n: getattr(rt, n) for n in ("ROOT", "STATE", "ROLES", "SCHEMA", "call_with_retry", "check_claude_version",
+                                        "parse_brief", "run_agent", "task_workflow", "required_gates_passed")}
+    env = {k: os.environ.get(k) for k in ("CPK_TASK", "CPK_REQUIRE")}
+    calls: list = []
+    rt.ROOT, rt.STATE, rt.ROLES = repo, repo / "tools/orchestrator/state.json", path
+    rt.SCHEMA = repo / "tools/orchestrator/review_schema.json"
+    rt.check_claude_version = lambda: None
+    rt.required_gates_passed = lambda *a: []
+    flow = None
+    rt.task_workflow = lambda task: flow
+    writes: dict = {}
+    fails: set = set()
+
+    def brief(task):
+        return rt.Brief(**{f.name: {"task_id": task, "path": repo / f"tasks/{task}.md", "gates": "GT-BUILD, GT-REVIEW, GT-HUMAN",
+                                    "owner": "backend-python"}.get(f.name, "x") for f in rt.dataclasses.fields(rt.Brief)})
+
+    def coder(task, wt, step, roles_, prompt, resume=None, rnd=1):
+        for rel in writes[task]:
+            write(wt, rel, f"# {task}\n")
+        sh(["git", "add", "-A"], wt)
+        sh(["git", "commit", "-qm", f"feat: {task}"], wt)
+        return rt.Result(ok=True, text="done", session_id="s"), "s", ""
+
+    def claude(prompt, cwd, *, agent, **kw):
+        calls.append((agent, prompt, kw))
+        v = "FAIL" if agent in fails else "PASS"
+        return rt.Result(ok=True, structured={"verdict": v, "reasons": f"by {agent}", "issues": []})
+
+    rt.parse_brief, rt.run_agent, rt.call_with_retry = brief, coder, claude
+
+    def run(task, *files):
+        calls.clear()
+        writes[task] = files
+        try:
+            rt.main(task)
+        except SystemExit as e:
+            return str(e), json.loads(rt.STATE.read_text())["tasks"].get(task, {})
+        return "merged", json.loads(rt.STATE.read_text())["tasks"][task]
+
+    try:
+        end, st = run("T1", "r/y.py")
+        ok([c[0] for c in calls] == ["reviewer", "arch-reviewer"] and st["reviewers_not_called"] == ["iso-reviewer"]
+           and "GT-HUMAN" in end, f"a change outside review.when calls only the other reviewers, and the task says so ({end})")
+        ok("Your focus: Tests that prove it." in calls[0][1] and "Your focus: Module boundaries." in calls[1][1]
+           and all("Bash" in c[2]["disallowed"] and "Edit" in c[2]["disallowed"] for c in calls),
+           "each reviewer gets its own focus, and no tool that writes")
+        end, st = run("T2", "r/db/q.py", "r/login.py")
+        ok([c[0] for c in calls] == ["reviewer", "iso-reviewer", "arch-reviewer", "security-reviewer"]
+           and {p.name for p in (repo / "evidence/T2").glob("*review*.json")}
+           == {"review.json", "review-iso-reviewer.json", "review-arch-reviewer.json", "security-review.json"},
+           f"a change in its files calls the reviewer; each answer is its own evidence file ({[c[0] for c in calls]})")
+        flow = {"version": "v", "gates": [], "approvals": ["approve"], "stages": {"repair": {}, "gates": [], "ci": [], "approvals": [],
+                "build": [{"kind": "agent", "id": "a", "role": "backend-python"}], "review": [{"id": "r", "role": "iso-reviewer"}]}}
+        end, st = run("T6", "r/y.py")
+        ok([c[0] for c in calls] == ["iso-reviewer", "arch-reviewer"] and st["reviewers_not_called"] == [],
+           f"a reviewer drawn in the delivery workflow always runs, once, and the declared ones come after it ({end})")
+        flow = None
+        fails.add("iso-reviewer")
+        end, st = run("T3", "r/db/z.py")
+        ok(st["status"] == "review_fail" and "iso-reviewer" in end and "arch-reviewer" not in [c[0] for c in calls]
+           and "evidence/T3/review-iso-reviewer.json" in (repo / "OPEN.md").read_text(encoding="utf-8"),
+           f"a FAIL of a declared reviewer stops the task before the merge and names its file ({end})")
+        page = sh([sys.executable, "-c", "import sys; sys.path.insert(0, 'tools/status'); import build_status as b; "
+                   "print(b.review('T3')['verdict'], b.review('T2')['verdict'])"], repo).stdout.split()
+        ok(page == ["FAIL", "PASS"], f"the progress page shows the FAIL, not the first reviewer's PASS ({page})")
+        save(base + [{"name": "iso-reviewer", "read_only": True, "review": {"focus": "x", "when": "r/**"}}])
+        end, st = run("T4", "r/y.py")
+        ok(not calls and st.get("status") == "blocked" and "review.when" in end and not (tmp / "wt-T4").exists(),
+           f"wrong review settings stop the task before any agent runs ({end[:90]})")
+        path.write_text(plain, encoding="utf-8")
+        fails.clear()
+        end, st = run("T5", "r/db/w.py")
+        ok([c[0] for c in calls] == ["reviewer"] and "Your focus" not in calls[0][1], "without declared reviewers the review is as before")
+    finally:
+        for n, v in keep.items():
+            setattr(rt, n, v)
+        for k, v in env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
 def main() -> int:
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cpk-selftest-"))
     try:
@@ -694,6 +830,7 @@ def main() -> int:
                    env={"PATH": f"{fake}:{os.environ['PATH']}", "PYTHON": ""})
             ok("py-ok" in r.stdout, "C4 a broken python3 (Store alias) falls back to python")
         gates_and_review(tmp, mono, rt)
+        declared_reviewers(tmp, rt)
         # apply: idempotent, adds a new stack
         r = sh([sys.executable, str(INIT), "apply", "--target", str(mono)], mono)
         ok(r.returncode == 0 and ".cpk-new" not in r.stdout, "a second apply writes no .cpk-new")

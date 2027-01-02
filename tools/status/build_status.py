@@ -82,10 +82,20 @@ def brief_gates(fname: str) -> list[str]:
 
 
 def review(tid: str) -> dict:
-    try:
-        return json.loads(read(ROOT / "evidence" / tid / "review.json") or "{}")
-    except json.JSONDecodeError:
-        return {"verdict": "?"}
+    """The task's review: the first one that is not PASS among review.json and the other reviewers of the same commit
+    (review-<role>.json), else review.json."""
+    def load(f: pathlib.Path) -> dict:
+        try:
+            return json.loads(read(f) or "{}")
+        except json.JSONDecodeError:
+            return {"verdict": "?"}
+    folder = ROOT / "evidence" / tid
+    main = load(folder / "review.json")
+    for f in sorted(folder.glob("review-*.json")):
+        other = load(f)
+        if other.get("verdict") != "PASS" and other.get("reviewed_sha") == main.get("reviewed_sha"):
+            return {"verdict": "?", **other} if main.get("verdict") == "PASS" else main
+    return main
 
 
 def fmt_tok(n: int) -> str:
