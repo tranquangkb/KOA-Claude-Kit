@@ -767,6 +767,35 @@ def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
     return 0
 
 
+def estimate(plan: dict, root: pathlib.Path = pathlib.Path(".")) -> dict:
+    """What one run of the workflow costs, from the agent runs already in state/effort.csv: the average tokens and
+    USD of each role, summed over the agent sessions the workflow starts (repair rounds not counted)."""
+    rows = []
+    f = root / "state/effort.csv"
+    if f.is_file():
+        import csv  # noqa: PLC0415
+        with open(f, encoding="utf-8") as fh:
+            for r in csv.reader(fh):
+                try:
+                    rows.append((r[2], float(r[4] or 0) + float(r[5] or 0), float(r[6] or 0), max(1, int(float(r[3] or 1)))))
+                except (IndexError, ValueError):
+                    continue  # the header, or a row with no numbers
+    st = plan.get("stages") or {}
+    writers = [a["role"] for b in st.get("build", []) for a in ([b] if b["kind"] == "agent" else [x for br in b["branches"] for x in br])]
+    roles = writers + [r["role"] for r in st.get("review", [])]
+    at_once = max([len(b["branches"]) for b in st.get("build", []) if b["kind"] == "parallel"] or [1])
+    avg = {}
+    for role in set(roles):
+        mine = [(t, u, n) for rl, t, u, n in rows if rl == role]  # a row can sum several runs (its runs column)
+        runs = sum(n for _, _, n in mine)
+        if runs:
+            avg[role] = (sum(t for t, _, _ in mine) / runs, sum(u for _, u, _ in mine) / runs, runs)
+    known = [r for r in roles if r in avg]
+    return {"sessions": len(roles), "writers": len(writers), "at_once": at_once,
+            "tokens": round(sum(avg[r][0] for r in known)), "usd": round(sum(avg[r][1] for r in known), 2),
+            "runs": sum(avg[r][2] for r in set(known)), "no_history": sorted(set(roles) - set(avg))}
+
+
 OPEN_DONE = ("done", "merged")
 
 

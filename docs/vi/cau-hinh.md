@@ -33,6 +33,7 @@ gói là `tools/cpk/library/packs/<id>/`. Thứ tự tìm: `<dự án>/.cpk/` > 
 | `security_review` | `enabled`, `agent`, `triggers` (mẫu file nhạy cảm) |
 | `shared_write`, `enforce`, `humans` | file mọi vai được sửa; chế độ hook; người duyệt, người gộp, người nhận báo cáo |
 | `models` | hồ sơ model và người duyệt đã xác nhận chưa ([Model cho từng vai](van-hanh.md#model-cho-từng-vai)) |
+| `custom_gates` | gate dự án tự thêm: `name`, `what`, `run` (`stack`, `command`), `when` (every, full, task), `ci`, `ci_install` (gói `pip` hoặc `npm` đã ghim phiên bản); do [propose.py](workflow-giao-viec.md#agent-review-và-một-pull-request) ghi, được sinh vào `gates/` và CI |
 
 Sửa xong chạy `apply` (riêng model thì `cpk_init.py models` làm cả hai). Ví dụ: đổi model của tester sang sonnet, cho một vai chạy thêm một lệnh, thêm thư mục được
 sửa, tắt sandbox.

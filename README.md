@@ -111,7 +111,7 @@ and refreshes every 5 seconds:
 - **Workflow:** the project's delivery workflow (`.claude/delivery/WORKFLOW.bpmn`) with its versions and approvals,
   the five templates, an export for bpmn.io or Camunda, a check of a file you pick, what the orchestrator will run
   (agents one after another or in parallel branches) and what one run costs. Importing a new version is the
-  approver's command at a terminal; each task keeps the version it started with. How to draw it:
+  approver's command at a terminal, or `tools/delivery/propose.py`, which has an agent review the drawing and puts the workflow, its new gates and CI in one pull request; each task keeps the version it started with. How to draw it:
   [docs/delivery-workflow.md](docs/delivery-workflow.md).
 - **Gates:** every gate in the order it runs, when it runs, which CI job runs it, its commands per stack and the files
   it writes, read from `gates/` and `.github/workflows/ci.yml`.
