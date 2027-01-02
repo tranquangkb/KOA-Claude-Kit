@@ -600,7 +600,7 @@ async function workflowView(name) {
   const result = h("div", {});
   const showCheck = (r, fileName) => {
     const marks = new Set(r.problems.map((p) => p.element).filter(Boolean));
-    result.replaceChildren(
+    result.replaceChildren(...[
       h("div", { class: "panel" }, h("h2", {}, r.problems.length ? `${fileName}: ${r.problems.length} problem(s)` : `${fileName}: no problem`),
         r.problems.length ? h("ul", { class: "rows problems" }, r.problems.map((p) => h("li", {}, p.text)))
           : [h("p", {}, `Version ${r.version}. The approver makes it the workflow for new tasks with:`),
@@ -612,7 +612,7 @@ async function workflowView(name) {
         h("p", {}, "Say what each one does, or type ? there and write a few notes for AI to draft it:"),
         h("code", { class: "cmd" }, `python3 tools/delivery/describe.py ${fileName}`)) : null,
       r.model ? FLOW.bpmn(r.model, { base: "plain", marks, onNode: (n) => FLOW.open({ label: n.name, title: n.name }) }, `Checked: ${fileName}`, "wf:check") : null,
-      r.plan ? runsPanel(r.plan, r.estimate) : null);
+      r.plan ? runsPanel(r.plan, r.estimate) : null].filter(Boolean));  // replaceChildren would print "null"
     FLOW.settle(result);
   };
   const file = h("input", { type: "file", id: "wf-file", accept: ".bpmn,.xml", onchange: async (e) => {
