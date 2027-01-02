@@ -366,7 +366,7 @@ def ask(question: str, yes: bool) -> bool:
     if not sys.stdin.isatty():
         print(f"{question} needs a person at a terminal (or --yes)")
         return False
-    return input(f"{question} Type yes: ").strip().lower() == "yes"
+    return df.said_yes(question)
 
 
 def main(argv: list[str] | None = None) -> int:

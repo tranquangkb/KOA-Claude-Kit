@@ -119,6 +119,18 @@ version a project records when it installs or upgrades the Kit.
 - README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
 
 ### Fixed
+- Running a task on a project that had code before the Kit, found by running one whole task on a real project:
+  - GT-CLEAN and GT-SEC fail only on what the branch adds (`project.known_findings`, `tools/cpk/known.py`); before, old
+    findings failed every task.
+  - Gate logs hold no colour codes: a project's own check of its files took the committed log for a binary file, and the
+    task stopped at the last step.
+  - In the sandbox an agent can run the project's tests: installed packages are readable, and package tools have a cache
+    of the task. The Read rules name `node_modules` in each stack folder instead of a pattern, which the sandbox could
+    not undo; `apply` replaces the old ones, and the rules for `*.min.js` and `*.map` are gone. A uv project's worktree gets its packages, and the writers may run pytest, ruff and mypy through uv.
+  - A worktree `../wt-T###` of another project is no longer used by mistake.
+  - `init` puts no README into a folder the project already had, and the Kit's shared pre-commit hooks run on every commit.
+  - A typed `yes` is understood when the terminal sends codes along with it; an unclear answer is asked again.
+  - GT-COVERAGE, which runs all tests again, runs when asked (`project.coverage_when`). pip-audit reads `uv.lock`.
 - Files the coverage gate leaves (`.coverage`, `coverage.out`...) no longer stop a task or get committed by an agent in a
   project whose `.gitignore` does not name them.
 - GT-SEC no longer fails in every new project: gitleaks read hashes in `.cpk/generated.json` as keys.

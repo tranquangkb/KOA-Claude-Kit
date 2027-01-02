@@ -1003,6 +1003,117 @@ def setup_with_ai(tmp: pathlib.Path) -> None:
        "merging keeps line ends, gives the same result twice, and refuses a file it cannot read")
 
 
+def existing_project(tmp: pathlib.Path, rt) -> None:
+    """A project that had code before the Kit: old findings, its own folders, a neighbour with the same task id."""
+    import known
+    import log_filter
+    repo = make_repo(tmp, "old-code", {"pyproject.toml": "[project]\nname = 'old'\nversion = '0'\n", "uv.lock": "version = 1\n",
+                                       "app/a.py": "import os\n\n\ndef f(x=[]):\n    print(x)\n", "agent-memory/dev/index.md": "-\n"})
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "feat: old code"], repo)
+    sh([sys.executable, str(KIT / "tools/cpk/cpk_init.py"), "init", "--target", str(repo), "--name", "old", "--type", "code",
+        "--yes", "--workflow", "none"], tmp)
+    roles = load_roles(repo)
+    script = (repo / "gates/run_gates.sh").read_text(encoding="utf-8")
+    ok(roles["project"].get("known_findings") == "base" and 'KNOWN_BASE="1"' in script and not (repo / "agent-memory/README.md").exists()
+       and (repo / "evidence/README.md").exists(), "on existing code the gates look for new findings, and a folder of the project gets no Kit file")
+    py = next(s for s in roles["stack"] if s["id"] == "python")
+    ok(py["worktree_setup"] == "uv sync --frozen" and any("uv run --frozen pytest *" in a.get("allow", []) for a in roles["agents"]),
+       "a uv project: a worktree gets its packages and the writers may run the tests")
+    hooks = (repo / ".pre-commit-config.yaml").read_text(encoding="utf-8").split("- id: gitleaks")[1]
+    ok(hooks.count("always_run: true") == 3 == hooks.count("pass_filenames: false"), "the Kit's shared hooks run on every commit")
+    write(repo, ".git/COMMIT_EDITMSG", "no type here\n")
+    wrong = sh([sys.executable, "tools/cpk/check_commit_msg.py", "--editmsg"], repo).returncode
+    write(repo, ".git/COMMIT_EDITMSG", "fix: a thing\n")
+    ok(wrong == 1 and sh([sys.executable, "tools/cpk/check_commit_msg.py", "--editmsg"], repo).returncode == 0,
+       "the commit message hook finds the message by itself")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: kit"], repo)
+
+    # A fake vulture: prints a line for every "unused" in the code and ends with 3, as the real one does.
+    bindir = tmp / "old-bin"
+    write(bindir, "vulture", "#!/usr/bin/env bash\n[ -e broken ] && { echo boom; exit 1; }\ngrep -rn unused app | sed -E 's/^([^:]+:[0-9]+):.*/\\1: unused thing/' | grep . && exit 3; exit 0\n")
+    (bindir / "vulture").chmod(0o755)
+    env = {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "BASE_REF": "main"}
+    write(repo, "app/b.py", "unused = 1\n")
+    sh(["git", "add", "-A"], repo)
+    sh(["git", "commit", "-qm", "chore: old finding"], repo)
+    line = next(ln for ln in script.splitlines() if ln.startswith("if selected GT-CLEAN;"))
+    (repo / "gates/run_gates.sh").write_text(script.replace(line, "run GT-CLEAN 'vulture .'; run GT-BUILD 'vulture .'; run GT-SEC 'echo leak; exit 1'"), encoding="utf-8")
+    sh(["git", "commit", "-qam", "chore: probe gates"], repo)
+    sh(["git", "checkout", "-qb", "work"], repo)
+
+    def gate():
+        r = sh(["bash", "gates/run_gates.sh", "--only", "none", "--task", "K1"], repo, env=env).stdout
+        return re.findall(r"^(GT-\S+ [A-Z_]+)", r, re.M), max((repo / "evidence/K1").glob("*.log")).read_text(encoding="utf-8")
+
+    write(repo, "app/b.py", "\n\nunused = 1\n")
+    got, log = gate()
+    ok(got == ["GT-CLEAN PASS", "GT-BUILD FAIL", "GT-SEC FAIL"] and "0 new, 1 were there already" in log and "not compared" in log,
+       "an old finding that only moved does not fail the gate; GT-BUILD and a check that cannot be compared stay strict")
+    sh(["git", "mv", "app/b.py", "app/c.py"], repo)
+    sh(["git", "commit", "-qam", "chore: rename"], repo)
+    ok(gate()[0][0] == "GT-CLEAN PASS", "an old finding in a renamed file stays known")
+    write(repo, "app/c.py", "\n\nunused = 1\nunused = 1\n")
+    got, log = gate()
+    ok(got[0] == "GT-CLEAN FAIL" and "app/c.py:4: dead-code unused thing" in log, "a second finding with the same text is new, and the log names it")
+    write(repo, "app/c.py", "unused = 1\n")
+    write(repo, "broken", "")
+    ok(gate()[0][0] == "GT-CLEAN FAIL", "a tool that breaks fails the gate")
+    (repo / "broken").unlink()
+    ok(sh(["git", "status", "--porcelain", "--", "app"], repo).stdout.strip() == "M app/c.py" and "cpk-known" not in sh(["git", "worktree", "list"], repo).stdout,
+       "the comparison leaves the checkout and its index alone")
+    strict = []
+    for cmd in ("gitleaks git .", "pip-audit .", "ruff check . && vulture ."):
+        try:
+            strict.append(known.pick(cmd))
+        except known.Strict:
+            strict.append(None)
+    ok(strict == [None] * 3, "secrets, vulnerable packages and mixed commands are never compared")
+
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import builtins
+    import contextlib
+    import io
+    import delivery_flow as df
+    real, said = builtins.input, []
+    try:
+        for typed in (["\x1b[Iyes"], ["yees\x08\x08\x08es"], ["yse", "yes"], ["no"], [""], ["\x1b[I"], ["yes please"] * 3, ["ye"] * 3 + ["yes"]):
+            left = iter(typed)
+            builtins.input = lambda q="", left=left: next(left)
+            with contextlib.redirect_stdout(io.StringIO()):
+                said.append(df.said_yes("Sure?"))
+    finally:
+        builtins.input = real
+    ok(said == [True, True, True, False, False, False, False, False],
+       "a typed yes is understood with terminal codes around it, asked again when unclear, and nothing else counts")
+
+    text = log_filter.clean("\x1b[32mok\x1b[39m\r\n10%\r100%\n\x1b]0;t\x07DB_PASSWORD=\x1b[1mhunter2xyz\x1b[0m\x00\n")
+    ok(text.startswith("ok\n100%\n") and "hunter2xyz" not in text and not any(c < " " and c not in "\n\t" for c in text),
+       "a gate log holds no colour codes, and a colour does not hide a password from the filter")
+
+    root, rt.ROOT = rt.ROOT, repo
+    try:
+        sh(["git", "checkout", "-q", "--", "."], repo)
+        ok(rt.worktree_path("T1") == tmp / "wt-T1" or (tmp / "wt-T1").exists(), "a task's worktree is ../wt-T###")
+        write(tmp, "wt-T91/note.txt", "someone else's\n")
+        mine = rt.worktree_path("T91")
+        sh(["git", "worktree", "add", "-q", str(mine), "-b", "task/T91"], repo)
+        ok(mine.name == "old-code-wt-T91" and rt.worktree_path("T91") == mine, "a folder of another project is not used as the worktree, and a second run finds its own")
+        (mine / ".venv").mkdir()
+        (mine / "node_modules").mkdir()
+        if not sys.platform.startswith("win"):
+            s = rt.role_settings(mine, {**roles, "sandbox": {"enabled": True}}, "backend-python", "T91")
+            fs = s["sandbox"]["filesystem"]
+            ok(str(mine / ".venv") in fs["allowRead"] and str(mine / ".venv") in fs["denyWrite"] and s["env"]["UV_NO_SYNC"] == "1"
+               and {s["env"][k].rsplit("/", 1)[0] for k in ("RUFF_CACHE_DIR", "MYPY_CACHE_DIR")} == {str(repo / ".cpk-runs/T91/cache")}
+               and s["env"]["UV_CACHE_DIR"].startswith(str(repo / ".cpk-runs/T91/cache")) and str(mine / "node_modules") not in fs["allowWrite"]
+               and str(mine / "node_modules/.vite-temp") in fs["allowWrite"] and str(repo / ".cpk-runs/T91/cache") in fs["allowWrite"],
+               "in the sandbox the tools can read the installed packages, not change them, and write to a cache of this task")
+    finally:
+        rt.ROOT = root
+
+
 def four_reviewers(tmp: pathlib.Path) -> None:
     """examples/03-four-reviewers: configuration only, and the Kit takes it."""
     ex = KIT / "examples/03-four-reviewers"
@@ -1123,6 +1234,10 @@ def main() -> int:
         s = json.loads((mono / ".claude/settings.json").read_text())
         ok("enforce_roles.py" in json.dumps(s["hooks"]), "settings wire the enforce_roles hook")
         ok(any(d.startswith("Read(./node_modules") for d in s["permissions"]["deny"]), "reading node_modules is denied")
+        reads = [d for d in s["permissions"]["deny"] if d.startswith("Read(")]
+        js = next(x["root"] for x in load_roles(mono)["stack"] if x["id"] == "typescript-react")
+        ok(f"Read(./{js}/node_modules/**)" in reads and not any("**/" in d.split("(./")[1] for d in reads),
+           "packages are denied by path in each stack folder: the sandbox cannot undo a pattern")
         try:
             import yaml  # type: ignore
             for rel in (".github/workflows/ci.yml", ".pre-commit-config.yaml", "gates/gates.yaml"):
@@ -1304,6 +1419,7 @@ def main() -> int:
         workflow_switch(tmp, rt)
         own_ci_and_lint(tmp)
         four_reviewers(tmp)
+        existing_project(tmp, rt)
         describe_roles(tmp)
         redraw_workflow(tmp)
         setup_with_ai(tmp)

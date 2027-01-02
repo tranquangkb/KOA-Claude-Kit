@@ -95,6 +95,7 @@ tools/cpk/ci_gen.py
 tools/cpk/ci_summary.py
 tools/cpk/context_budget.py
 tools/cpk/cpk_init.py
+tools/cpk/known.py
 tools/cpk/library/base/rules.md
 tools/cpk/library/ci-pins.json
 tools/cpk/library/languages.json

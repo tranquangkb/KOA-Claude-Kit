@@ -215,6 +215,13 @@ SENSITIVE_DEFAULT = ["**/auth/**", "**/*auth*", "**/*login*", "**/*session*", "*
                      "**/pom.xml", "**/*.sql", "**/iam*", "**/k8s/**", "**/helm/**"]
 
 
+INSTALLED = (".venv", "venv", "node_modules")  # packages
+BUILT = ("dist", "build", "target", "coverage", ".next", ".terraform")  # what builds and tests write
+SCRATCH = (".vite", ".vite-temp", ".vitest-cache", ".cache")  # where web tools write inside node_modules
+CACHES = {"UV_CACHE_DIR": "uv", "PIP_CACHE_DIR": "pip", "npm_config_cache": "npm", "GOCACHE": "go-build",
+          "RUFF_CACHE_DIR": "ruff", "MYPY_CACHE_DIR": "mypy"}  # in the worktree an earlier run may have left these read-only
+
+
 def role_settings(wt, roles: dict, agent: str, task: str) -> dict | None:
     """Settings passed with --settings for unattended runs: Claude Code's sandbox blocks Bash writes outside the role's
     scope at the OS level; Edit deny rules block Edit and Write. Windows without WSL2 has no sandbox."""
@@ -237,6 +244,7 @@ def role_settings(wt, roles: dict, agent: str, task: str) -> dict | None:
     deny = []
     if prefixes is not None:
         deny += [str(p) for p in wt.iterdir() if p.name not in keep and p.name not in prefixes]
+    deny += [str(wt / d) for d in (".venv", "venv") if (wt / d).is_dir()]  # installed packages: not the agent's to change
     prot = ROOT / ".claude/protected-paths.txt"
     for line in (prot.read_text(encoding="utf-8").splitlines() if prot.exists() else []):
         line = line.strip()
@@ -245,10 +253,28 @@ def role_settings(wt, roles: dict, agent: str, task: str) -> dict | None:
     deny = sorted(set(deny))
     git_dir = sh(["git", "rev-parse", "--git-common-dir"], cwd=wt, check=False).stdout.strip()
     allow = [str((wt / git_dir).resolve())] if git_dir else []
+    # The deny rules for Read keep installed packages and build output out of the context. In the sandbox they also hide
+    # those folders from the tools, and a test finds no package: the tools may read them, Read still may not.
+    roots = {"."} | {st.get("root", ".") for st in roles.get("stack", [])}
+    read = sorted(str(wt / r / d) for r in roots for d in INSTALLED + BUILT)
+    write = [str(wt / r / d) for r in roots for d in BUILT]  # a folder opened for reading is read-only unless named here
+    for mods in (wt / r / "node_modules" for r in roots):
+        if mods.is_dir():
+            for d in SCRATCH:
+                (mods / d).mkdir(exist_ok=True)  # the sandbox can only open a folder that is there
+                write.append(str(mods / d))
+    allow += sorted(w for w in write if not any(w == d or w.startswith(d + "/") for d in deny if not d.endswith("node_modules")))
+    # Package tools need a cache they can write. It is this task's own: what an agent puts there reaches nobody else.
+    cache = ROOT / f".cpk-runs/{task}/cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    env = {k: str(cache / v) for k, v in CACHES.items()}
+    if (wt / ".venv").is_dir():
+        env["UV_NO_SYNC"] = "1"  # the packages are there, and the agent may not change them
     return {
+        "env": env,
         "sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
                     "autoAllowBashIfSandboxed": False,
-                    "filesystem": {"denyWrite": deny, "allowWrite": allow},
+                    "filesystem": {"denyWrite": deny, "allowWrite": allow + [str(cache)], "allowRead": read},
                     "network": {"allowedDomains": sb.get("allowed_domains", [])}},
         "permissions": {"deny": [f"Edit(/{d}/**)" if pathlib.Path(d).is_dir() else f"Edit(/{d})" for d in deny]},
     }
@@ -361,6 +387,20 @@ def ignore_leftovers(wt) -> None:
     if new:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(have + ("" if not have or have.endswith("\n") else "\n") + "\n".join(new) + "\n", encoding="utf-8")
+
+
+def worktree_path(name: str) -> pathlib.Path:
+    """Where the worktree of a task goes: ../wt-T001. Another project next to this one may have its own T001 there; then
+    this project's name goes in front. A folder that is not a worktree of this repository is never used."""
+    def ours(p: pathlib.Path) -> bool:
+        common = [sh(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=d, check=False).stdout.strip()
+                  for d in (ROOT, p)]
+        return bool(common[0]) and common[0] == common[1] and (p / ".git").is_file()
+    tries = [ROOT.parent / f"wt-{name}", ROOT.parent / f"{ROOT.name}-wt-{name}"]
+    for p in tries:
+        if not p.exists() or ours(p):
+            return p
+    raise SystemExit(f"{tries[0]} and {tries[1]} both belong to something else: move one away, then run again")
 
 
 def setup_worktree(wt, roles: dict) -> None:
@@ -749,7 +789,7 @@ def run_parallel(task, wt, branches: list[list[Step]], roles: dict, common: dict
     base = sh(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
     work = []
     for i, br in enumerate(branches, 1):
-        name, path = f"task/{task}-part{i}", ROOT.parent / f"wt-{task}-part{i}"
+        name, path = f"task/{task}-part{i}", worktree_path(f"{task}-part{i}")
         if path.exists():
             sh(["git", "worktree", "remove", "--force", str(path)], check=False)
         sh(["git", "branch", "-D", name], check=False)
@@ -862,7 +902,7 @@ def main(task):
                   acceptance=b.acceptance, deliverables=b.deliverables, max_rounds=MAX_ROUNDS)
 
     check_claude_version()
-    wt = ROOT.parent / f"wt-{task}"
+    wt = worktree_path(task)
     if not wt.exists():
         sh(["git", "worktree", "add", str(wt), "-b", f"task/{task}", "main"])
     update_state(task, status="doing", branch=f"task/{task}", worktree=str(wt))

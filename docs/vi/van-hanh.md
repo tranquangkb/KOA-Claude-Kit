@@ -74,6 +74,7 @@ Orchestrator tạo worktree `../wt-T004` trên nhánh `task/T004`, gọi agent c
 theo vai nếu bật), chạy gate, trượt thì gửi log cho cùng phiên sửa (tối đa `max_rounds`, mặc định 3), gọi reviewer
 chỉ đọc, gọi security-reviewer khi file đổi chạm phần nhạy cảm, rebase lên `main`, chạy lại toàn bộ gate rồi
 fast-forward. Dừng ở bất kỳ bước nào thì ghi một dòng `OPEN.md` kèm đường dẫn bằng chứng.
+Nếu `../wt-T004` là của dự án khác, worktree là `../<tên thư mục này>-wt-T004`.
 
 Thử luồng không tốn tiền: `CLAUDE_BIN=/đường/dẫn/claude-giả python3 tools/orchestrator/run_task.py T004` (script giả
 in JSON như `claude -p --output-format json`). Chi tiết: `tools/orchestrator/README.md`.

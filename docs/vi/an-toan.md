@@ -73,6 +73,8 @@ vào `kb/` hay gửi cho Claude; muốn giữ `kb/sources/` ngoài git thì thê
 - Hook chỉ đọc chữ của lệnh: ghi file qua `python -c`, `conftest.py` khi chạy `pytest`, script npm hay chương trình con
   thì hook không thấy, nên orchestrator kiểm lại diff của cả nhánh trước gate và trước khi gộp. Sandbox chặn được trong
   lần chạy không người trên macOS, Linux, WSL2; phiên có người chỉ khi bật `--sandbox`; Windows thuần không có.
+- Trong sandbox, công cụ đọc được gói đã cài và kết quả build (`node_modules`, `.venv`, `dist`...), còn Read thì không;
+  gói đã cài chỉ đọc, không sửa được. Cache của uv, pip, npm, Go, ruff và mypy là riêng của từng task (`.cpk-runs/<task>/cache`).
 - Sandbox chỉ áp cho Bash; Edit, Write do quyền và hook chặn; MCP và hook không qua sandbox. Sandbox không phải ranh
   giới bảo mật tuyệt đối: chạy không người lâu dài nên đặt trong container hoặc máy ảo.
 - GT-HUMAN không có code chặn: duyệt là bước của người.

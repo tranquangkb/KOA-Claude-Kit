@@ -76,6 +76,7 @@ What the AI found, with proof in the repository (0.00 USD):
   check  python (.) test: pytest -q
   Python: your project does not run `format`; the Kit's stays: ruff format --check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .
   Python: your project does not run `lint`; the Kit's stays: ruff check --extend-exclude .claude,tools/cpk,tools/orchestrator,tools/status,tools/delivery,tools/kb,tools/koa,examples .
+  This project has code already: GT-CLEAN and GT-SEC fail only on what a branch adds (known_findings), and GT-COVERAGE runs when a task or CI asks for it (coverage_when). Both are in .claude/roles.yaml.
   --- now/.gitignore
   +++ new/.gitignore
   @@ -1 +1,17 @@

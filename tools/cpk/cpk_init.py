@@ -65,7 +65,7 @@ COPY = {
         "tools/cpk/start.py", "tools/cpk/plan_schema.json", "tools/cpk/plan_prompt.md",
         "tools/cpk/stacks.py", "tools/cpk/run_checks.py", "tools/cpk/library/",
         "tools/cpk/context_budget.py", "tools/cpk/models.py", "tools/cpk/agent_audit.py", ".claude/hooks/trim_output.py", "tools/cpk/ci_gen.py",
-        "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/log_filter.py",
+        "tools/cpk/ci_changes.py", "tools/cpk/ci_summary.py", "tools/cpk/check_commit_msg.py", "tools/cpk/log_filter.py", "tools/cpk/known.py",
         "tools/cpk/worktree_paths.py", "tools/cpk/reviewers.py", "tools/cpk/selftest.py",
         "tools/koa/koa.py", "tools/koa/knowledge_schema.json", "tools/koa/extract_prompt.md",
         "tools/koa/koa_pack.py", "tools/koa/check_knowledge.py", "tools/koa/koa_bpmn.py", "tools/koa/workflow.py",
@@ -446,6 +446,23 @@ def stack_command(entry: dict) -> str:
     return in_root(entry, list(entry.get("commands", {}).values()))
 
 
+def had_code(target: pathlib.Path) -> bool:
+    """Committed source code from before the Kit."""
+    r = subprocess.run(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=target, capture_output=True, text=True)
+    return r.returncode == 0 and not (target / ".cpk/kit.json").exists() and bool(detect_stacks(target))
+
+
+def use_uv(roles: dict, target: pathlib.Path) -> None:
+    """A Python project on uv: a task's worktree gets its packages, and the writers may run its tests through uv."""
+    for st in roles["stack"]:
+        if st["id"] != "python" or not (target / st["root"] / "uv.lock").is_file():
+            continue
+        st["worktree_setup"] = st.get("worktree_setup") or "uv sync --frozen"
+        for a in roles["agents"]:
+            if not a.get("read_only") and ("python" in a.get("stacks", []) or a["name"] == "tester"):
+                a["allow"] = list(dict.fromkeys(a.get("allow", []) + [f"uv run {f}{t} *" for t in ("pytest", "ruff", "mypy") for f in ("", "--frozen ")]))
+
+
 def stack_entry(s: dict) -> dict:
     st = STACKS[s["id"]]
     return {"id": s["id"], "name": st["name"], "root": s["root"],
@@ -586,12 +603,19 @@ def pack_keys(roles: dict) -> dict:
     return out
 
 
+# Read rules the Kit wrote before. The sandbox turns a pattern like these into one rule per file it finds, so a test could
+# not read its packages whatever the orchestrator allows. Now every stack folder has its own plain path.
+OLD_DENY = ("Read(./**/node_modules/**)", "Read(./**/*.min.js)", "Read(./**/*.map)")
+
+
 def pack_settings(roles: dict, py: str) -> tuple[list[str], list[dict]]:
-    """Read-deny rules and PreToolUse hooks that enabled packs add to settings.json."""
+    """Read-deny rules and PreToolUse hooks that enabled packs add to settings.json. A folder is denied in every stack root."""
+    roots = list(dict.fromkeys(["", *(f"{s['root']}/" for s in roles.get("stack", []) if s.get("root", ".") != ".")]))
     deny, hooks = [], []
     for pid in roles.get("packs", []):
         st = PACKS.get(pid, {}).get("settings", {})
-        deny += [f"Read(./{d}**)" if d.endswith("/") else f"Read(./{d})" for d in st.get("deny_read", [])]
+        deny += [f"Read(./{r}{d}**)" if d.endswith("/") else f"Read(./{d})" for d in st.get("deny_read", [])
+                 for r in (roots if d.endswith("/") else [""])]
         hooks += [{"matcher": h["matcher"], "hooks": [{"type": "command", "command": f'{py} "$CLAUDE_PROJECT_DIR/{h["script"]}"'}]}
                   for h in st.get("pre_tool_use", [])]
     return deny, hooks
@@ -866,7 +890,8 @@ def gate_specs(roles: dict) -> list[dict]:
         clean.append(("common", JSCPD))
     add("GT-CLEAN", clean, "complexity, dead code, duplication, dependency direction between modules")
     add("GT-COVERAGE", [(st["id"], in_root(st, [st["coverage"]])) for st in roles["stack"] if st.get("coverage")],
-        "tests with coverage, threshold COV_MIN (roles.yaml project.coverage_min)", quick=False)
+        "tests with coverage, threshold COV_MIN (roles.yaml project.coverage_min)", quick=False,
+        on_demand=roles["project"].get("coverage_when") == "task")
     add("GT-COMMIT", [("common", '"${PYTHON:-python3}" tools/cpk/check_commit_msg.py --range "${BASE_REF:-main}..HEAD"')],
         "commit and PR titles follow Conventional Commits")
     add("GT-KB", [("common", '"${PYTHON:-python3}" tools/koa/koa.py check'),
@@ -933,7 +958,7 @@ def gen_gates(roles: dict, prot: list[str]) -> dict[str, str]:
         if s["quick"]:
             line = f"run {n} {cmd}"
         elif s.get("on_demand"):
-            line = f"if wanted {n}; then run {n} {cmd}; else skip {n} 'only when the task asks'; fi"
+            line = f"if wanted {n} || named {n}; then run {n} {cmd}; else skip {n} 'only when the task asks'; fi"
         else:
             line = f"if [ \"$QUICK\" -eq 0 ] || wanted {n}; then run {n} {cmd}; else skip {n} '--quick'; fi"
         body.append(f"if selected {n}; then {line}; fi")
@@ -964,6 +989,7 @@ export PATH
 if [ -z "${{PYTHON:-}}" ]; then for p in python3 python; do
   if "$p" -c "import sys; sys.exit(sys.version_info < (3, 9))" >/dev/null 2>&1; then PYTHON="$p"; break; fi; done; fi
 export PYTHON="${{PYTHON:-python3}}" COV_MIN="${{COV_MIN:-{cov}}}" BASE_REF="${{BASE_REF:-main}}"
+KNOWN_BASE="{'1' if roles["project"].get("known_findings") == "base" else ''}"  # roles.yaml project.known_findings
 if [ -f .git ]; then  # a linked worktree
   for p in python "$PYTHON"; do if "$p" -c "" >/dev/null 2>&1; then
     OWN=$("$p" tools/cpk/worktree_paths.py) || {{ echo "cannot tell which checkout the Python packages come from" >&2; exit 1; }}
@@ -978,19 +1004,25 @@ export -f need need_py for_stack
 selected() {{ [ -z "$ONLY" ] || case ",$ONLY," in *",$1,"*) true ;; *) false ;; esac; }}
 blocking() {{ [ -z "$REQUIRE" ] || [ "$1" = GT-GUARD ] || case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; }}
 wanted() {{ [ "$ALL" -eq 1 ] || case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; }}
+named() {{ [ "$QUICK" -eq 0 ] && [ -n "$ONLY" ]; }}  # --only names it: that is asking for it
 skip() {{ echo "$1 NOT_RUN ($2)" | tee -a "$OUT/summary.md"; if case ",$REQUIRE," in *",$1,"*) true ;; *) false ;; esac; then FAIL=1; fi; }}
 # run NAME cmd1 cmd2 ...: runs each command; any failure -> FAIL, else a missing tool -> NOT_RUN, else PASS.
 run() {{
-  name="$1"; shift; bad=0; missing=""; failed=""
+  name="$1"; shift; bad=0; missing=""; failed=""; old=""
   for c in "$@"; do
     echo "== $name: $c" >>"$LOG"
-    t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?
+    cmp=""; t0=$(date +%s); res=$(bash -c "$c" 2>&1); rc=$?
     # The log is committed as evidence: secrets hidden, long output shortened. Without the filter nothing is written.
     out=$(printf '%s\\n' "$res" | "$PYTHON" tools/cpk/log_filter.py) || out="(output withheld: tools/cpk/log_filter.py did not run)"
     printf '%s\\n' "$out" >>"$LOG"
     echo "-- exit $rc in $(( $(date +%s) - t0 ))s" >>"$LOG"  # read by the progress page (tools/status/serve.py)
     if [ $rc -eq 99 ]; then missing="$missing; $(printf '%s' "$res" | grep -o 'NOT_RUN: .*' | tail -1 | cut -c10-)"
-    elif [ $rc -ne 0 ]; then bad=1; failed="$failed
+    elif [ $rc -ne 0 ] && [ -n "$KNOWN_BASE" ] && case "$name" in GT-CLEAN|GT-SEC) true ;; *) false ;; esac &&
+      {{ t0=$(date +%s); cmp=$("$PYTHON" tools/cpk/known.py "$c" 2>&1); krc=$?
+        cmp=$(printf '%s\\n' "$cmp" | "$PYTHON" tools/cpk/log_filter.py) || cmp="(output withheld)"
+        printf '== %s: compared with %s (tools/cpk/known.py)\\n%s\\n-- exit %s in %ss\\n' "$name" "$BASE_REF" "$cmp" "$krc" "$(( $(date +%s) - t0 ))" >>"$LOG"
+        [ $krc -eq 0 ]; }}; then old=1
+    elif [ $rc -ne 0 ]; then bad=1; [ -n "$KNOWN_BASE" ] && [ -n "${{cmp:-}}" ] && out="$cmp"; failed="$failed
 == $c
 $(printf '%s\\n' "$out" | tail -n 40)"; fi
   done
@@ -1000,6 +1032,7 @@ $(printf '%s\\n' "$out" | tail -n 40)"; fi
     if blocking "$name"; then echo "$name FAIL (see $LOG)" | tee -a "$OUT/summary.md"; FAIL=1
     else echo "$name FAIL (not required by this task; see $LOG)" | tee -a "$OUT/summary.md"; fi
   elif [ -n "$missing" ]; then skip "$name" "${{missing#; }}"
+  elif [ -n "$old" ]; then echo "$name PASS (nothing new; $BASE_REF has findings already, see $LOG)" | tee -a "$OUT/summary.md"
   else echo "$name PASS" | tee -a "$OUT/summary.md"; fi
 }}
 SHA=$(git log -1 --format=%H -- . ':(exclude)evidence' 2>/dev/null || echo unknown)
@@ -1160,6 +1193,8 @@ def copy_kit(target: pathlib.Path, kind: str, name: str, report: dict, dry: bool
     # Starter code stays in the Kit: `start` reads it there, and its pyproject.toml, tsconfig.json... inside a project
     # would be found by the project's own tools as nested settings.
     rels = [r for r in rels if not (r.startswith("tools/cpk/library/") and "/scaffold/" in r)]
+    # A folder the project had before the Kit has its own rules: the Kit's README does not go there.
+    theirs = {r for r in PROJECT_OWNED_COPIES if (d := (target / r).parent).is_dir() and any(d.iterdir())}
     for rel in rels:
         src = KIT / rel
         if not src.exists():
@@ -1172,7 +1207,7 @@ def copy_kit(target: pathlib.Path, kind: str, name: str, report: dict, dry: bool
             except UnicodeDecodeError:
                 pass
         if rel in PROJECT_OWNED_COPIES:
-            if not (target / rel).exists():
+            if not (target / rel).exists() and rel not in theirs:
                 place(target, rel, data, report, dry, layer="project")
             continue
         if rel.endswith(".py"):
@@ -1320,7 +1355,7 @@ def do_redraw(o):
     if os.environ.get("CLAUDECODE") or not sys.stdin.isatty():
         print("roles.yaml was not changed: a person runs this at a terminal to take the agents into the Kit")
         return
-    if input("Add the project's own agents of this flow to roles.yaml and draw workflow.bpmn? Type yes: ").strip().lower() == "yes":
+    if redraw.df.said_yes("Add the project's own agents of this flow to roles.yaml and draw workflow.bpmn?"):
         sys.exit(redraw.install(target, got, sys.modules[__name__]))
 
 
@@ -1395,6 +1430,11 @@ def do_init(o):
         print(f"  {n}")
     if got and got["left_out"]:
         o.roles["project"]["left_out"] = [s for s, _ in got["left_out"]]
+    use_uv(o.roles, target)
+    if o.type == "code" and had_code(target):
+        o.roles["project"] |= {"known_findings": "base", "coverage_when": "task"}
+        print("  This project has code already: GT-CLEAN and GT-SEC fail only on what a branch adds (known_findings), and "
+              "GT-COVERAGE runs when a task or CI asks for it (coverage_when). Both are in .claude/roles.yaml.")
     had = target / merge.SETTINGS
     if had.exists() and merge.SETTINGS not in ledger(target):
         o.roles["keep_allow"] = True
@@ -1435,7 +1475,7 @@ def do_init(o):
         show_diff(target, {**project, **kit})
     if got:
         show_merges(target, {**project, **kit})
-        if interactive and input("Write all of this? Type yes: ").strip().lower() != "yes" or not interactive and not o.yes:
+        if interactive and not redraw.df.said_yes("Write all of this?") or not interactive and not o.yes:
             print(f"Nothing written outside {setup_ai.OUT}/ and {redraw.OUT}/. Run again with --yes to write it; the AI's answer is reused.")
             return
         report["asked"] = True
@@ -1536,6 +1576,7 @@ def merged_settings(target: pathlib.Path, roles: dict) -> str | None:
     pre = s.setdefault("hooks", {}).setdefault("PreToolUse", [])
     pdeny, phooks = pack_settings(roles, py)
     deny = s["permissions"].setdefault("deny", [])
+    deny[:] = [d for d in deny if not (d in OLD_DENY and "token" in roles.get("packs", []))]
     deny += [d for d in pdeny if d not in deny]
     for h in phooks:
         script = h["hooks"][0]["command"].split("/")[-1].strip('"')

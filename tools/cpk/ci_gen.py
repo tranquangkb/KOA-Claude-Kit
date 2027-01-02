@@ -215,11 +215,11 @@ def gen_precommit(roles: dict, lib: dict) -> str:
                   f"        files: {json.dumps(files)}", "        exclude: '^(\\.claude|tools/(cpk|orchestrator|status|kb))/'"]
     L += ["      - id: gitleaks", "        name: secrets (gitleaks)",
           "        entry: " + json.dumps("bash -c 'command -v gitleaks >/dev/null || { echo \"skipped: gitleaks is not installed\"; exit 0; }; gitleaks git --pre-commit --staged --redact --no-banner'", ensure_ascii=False),
-          "        language: system", "        pass_filenames: false",
+          "        language: system", "        pass_filenames: false", "        always_run: true",
           "      - id: context-budget", "        name: always-loaded context (GT-CONTEXT)",
-          "        entry: bash tools/cpk/py.sh tools/cpk/context_budget.py", "        language: system", "        pass_filenames: false",
-          "        files: '^(CLAUDE(\\.local)?\\.md|\\.claude/(CLAUDE\\.md|rules/.*|skills/.*/SKILL\\.md))$'",
+          "        entry: bash tools/cpk/py.sh tools/cpk/context_budget.py", "        language: system", "        pass_filenames: false", "        always_run: true",
           "      - id: commit-msg", "        name: commit message (Conventional Commits)",
-          "        entry: bash tools/cpk/py.sh tools/cpk/check_commit_msg.py --file", "        language: system",
+          "        entry: bash tools/cpk/py.sh tools/cpk/check_commit_msg.py --editmsg", "        language: system",
+          "        pass_filenames: false", "        always_run: true",
           "        stages: [commit-msg]"]
     return "\n".join(L) + "\n"
