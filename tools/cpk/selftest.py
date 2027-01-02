@@ -139,8 +139,9 @@ def delivery_workflow(tmp: pathlib.Path, mono: pathlib.Path) -> None:
     codes = [sh([sys.executable, str(hook)], KIT, inp=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}})).returncode
              for c in ("python3 tools/delivery/delivery_flow.py import x.bpmn --by Alex",
                        "python3 tools/delivery/delivery_flow.py init --template hotfix --by Alex",
-                       "cp x.bpmn .claude/delivery/WORKFLOW.bpmn", "python3 tools/delivery/delivery_flow.py check")]
-    ok(codes == [2, 2, 2, 0], "only a person imports or starts the delivery workflow: the hook blocks Claude, checking is free")
+                       "python3 tools/delivery/delivery_flow.py off --by Alex", "touch x > .claude/delivery/OFF",
+                       "cp x.bpmn .claude/delivery/WORKFLOW.bpmn", "python3 tools/delivery/delivery_flow.py check on.bpmn")]
+    ok(codes == [2, 2, 2, 2, 2, 0], "only a person imports or starts the delivery workflow: the hook blocks Claude, checking is free")
     wf = mono / ".claude/delivery/WORKFLOW.bpmn"
     ok(wf.exists() and not df.check(wf, mono)[0] and "| template standard |" in (mono / ".claude/delivery/APPROVALS.md").read_text(),
        "init gives a project without a workflow the standard template, built from its own roles and gates, and records it")
@@ -778,6 +779,89 @@ def own_ci_and_lint(tmp: pathlib.Path) -> None:
        "upgrade sees the marked scripts as the Kit's own: no backup, no .cpk-new")
 
 
+def workflow_switch(tmp: pathlib.Path, rt) -> None:
+    """Use the delivery workflow or not: asked at setup, a switch for the project, a line in a brief for one task."""
+    import builtins  # noqa: PLC0415
+    import contextlib  # noqa: PLC0415
+    import io  # noqa: PLC0415
+    import cpk_init as ci  # noqa: PLC0415
+    sys.path.insert(0, str(KIT / "tools/delivery"))
+    import delivery_flow as df  # noqa: PLC0415
+    repo = make_repo(tmp, "switch", {"pyproject.toml": "[project]\nname='w'\n", "w/x.py": "x = 1\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(repo), "--yes"], repo)
+    brief = (KIT / "templates/task-brief.md").read_text(encoding="utf-8")
+    for t, line in (("T001", ""), ("T002", ""), ("T003", "workflow: off"), ("T004", "workflow: on"), ("T005", "")):
+        write(repo, f"tasks/{t}-x.md", brief.replace("T###", t).replace("# workflow: off ", f"{line}\n#"))
+    roles = load_roles(repo)
+    path = repo / ".claude/roles.yaml"
+    path.write_text(json.dumps({**roles, "agents": roles["agents"] + [
+        {"name": "arch-reviewer", "read_only": True, "review": {"focus": "Borders."}}]}), encoding="utf-8")
+
+    def call(*args, answer="yes", tty=True):
+        old, old_in, cwd, out = sys.stdin, builtins.input, os.getcwd(), io.StringIO()
+        sys.stdin, builtins.input = type("S", (), {"isatty": lambda s: tty})(), lambda q="": answer
+        os.chdir(repo)
+        try:
+            with contextlib.redirect_stdout(out):
+                return df.main([*args, "--by", "Alex"]), out.getvalue()
+        finally:
+            sys.stdin, builtins.input = old, old_in
+            os.chdir(cwd)
+
+    def apply_out():
+        return sh([sys.executable, str(INIT), "apply", "--target", str(repo)], repo).stdout
+
+    keep = {n: getattr(rt, n) for n in ("ROOT", "STATE", "ROLES")}
+    rt.ROOT, rt.STATE, rt.ROLES = repo, repo / "tools/orchestrator/state.json", path
+
+    def uses(task):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return rt.task_workflow(task) is not None
+
+    try:
+        on = (uses("T001"), uses("T003"), df.is_on(repo), "WARN not in the delivery workflow" in apply_out())
+        no = [call("off", tty=False)[0], call("off", answer="no")[0]]
+        ok(on == (True, False, True, True) and no == [1, 1] and df.is_on(repo),
+           f"the workflow is used by default, a brief can say off, and only a person's yes switches the project ({on}, {no})")
+        rc, said = call("off")
+        off = (uses("T001"), uses("T002"), uses("T004"), "WARN not in the delivery workflow" in apply_out())
+        ok(rc == 0 and "GT-BUILD" in said and "no longer requires" in said and off == (True, False, True, False)
+           and "| off |" in (repo / ".claude/delivery/APPROVALS.md").read_text(encoding="utf-8") and (repo / df.CURRENT).is_file(),
+           f"switched off: new tasks run without it, a running task and a brief that says on keep it, the drawing stays ({off}, {said[-200:]})")
+        plain = rt.flow_steps(None, "backend-python")
+        ok(not plain["drawn"] and rt.declared_reviewers(repo, load_roles(repo))[0] == ["arch-reviewer"],
+           "without it the brief's owner writes and the reviewers of roles.yaml are called")
+        good = (repo / df.CURRENT).read_text(encoding="utf-8")
+        (repo / df.CURRENT).write_text(good.replace("gate:GT-BUILD", "gate:GT-NOPE"), encoding="utf-8")
+        quiet, refused = [p for p in df.verify(repo) if p["what"] == "the current workflow"], call("on")[0]
+        (repo / df.CURRENT).write_text(good, encoding="utf-8")
+        ok(quiet == [] and refused == 1 and call("on")[0] == 0 and uses("T005") and not uses("T002"),
+           "a drawing with a problem cannot be switched on; on again reaches new tasks, not one that started without")
+        write(repo, "tasks/T006-x.md", brief.replace("T###", "T006").replace("# workflow: off ", "workflow: maybe\n#").replace("status: draft ", "status: approved "))
+        try:
+            rt.parse_brief("T006")
+            why = ""
+        except SystemExit as e:
+            why = str(e)
+        ok("needs on or off" in why, f"a brief with another value is refused before any agent runs ({why})")
+    finally:
+        for n, v in keep.items():
+            setattr(rt, n, v)
+    old = builtins.input
+    try:
+        got = []
+        for answer in ("", "none"):
+            builtins.input = lambda q="", a=answer: a
+            with contextlib.redirect_stdout(io.StringIO()):
+                got.append(ci.ask_workflow("standard"))
+    finally:
+        builtins.input = old
+    bare = make_repo(tmp, "noflow", {"pyproject.toml": "[project]\nname='n'\n"})
+    sh([sys.executable, str(INIT), "init", "--target", str(bare), "--yes", "--workflow", "none"], bare)
+    ok(got == ["standard", "none"] and not (bare / df.CURRENT).exists() and df.verify(bare) == [],
+       "setup asks for the workflow, and none leaves the project without one")
+
+
 def four_reviewers(tmp: pathlib.Path) -> None:
     """examples/03-four-reviewers: configuration only, and the Kit takes it."""
     ex = KIT / "examples/03-four-reviewers"
@@ -1076,6 +1160,7 @@ def main() -> int:
             ok("py-ok" in r.stdout, "C4 a broken python3 (Store alias) falls back to python")
         gates_and_review(tmp, mono, rt)
         declared_reviewers(tmp, rt)
+        workflow_switch(tmp, rt)
         own_ci_and_lint(tmp)
         four_reviewers(tmp)
         describe_roles(tmp)

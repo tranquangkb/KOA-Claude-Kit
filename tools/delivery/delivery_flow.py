@@ -9,6 +9,7 @@
   python3 tools/delivery/delivery_flow.py version                    # the version (sha256) in use
   python3 tools/delivery/delivery_flow.py init --template standard --by NAME     # a person: first workflow
   python3 tools/delivery/delivery_flow.py import FILE.bpmn --by NAME             # a person: replace the workflow
+  python3 tools/delivery/delivery_flow.py off --by NAME   (or: on)               # a person: stop or resume using it
 
 The workflow lives in .claude/delivery/WORKFLOW.bpmn (a protected path). `import` and `init` check the file, keep
 every earlier version in .claude/delivery/versions/ and add a row to .claude/delivery/APPROVALS.md. Only a person runs
@@ -57,6 +58,7 @@ DIR = pathlib.Path(".claude/delivery")
 CURRENT = DIR / "WORKFLOW.bpmn"
 VERSIONS = DIR / "versions"
 APPROVALS = DIR / "APPROVALS.md"
+OFF = DIR / "OFF"  # there: the drawing is kept and new tasks do not use it
 PREFIXES = ("agent", "gate", "ci", "approve")
 BUILT_IN_LANES = ("orchestrator", "ci")
 PASS_WORDS = re.compile(r"\b(pass|passed|yes|ok|approved|approve|success)\b", re.I)
@@ -793,6 +795,67 @@ def approvals_row(by: str, ver: str, source: str, note: str) -> None:
         f.write(f"| {dt.datetime.now().astimezone().isoformat(timespec='seconds')} | {ver} | {cell(by)} | {cell(source)} | {cell(note)} |\n")
 
 
+def is_on(root: pathlib.Path = pathlib.Path(".")) -> bool:
+    return (root / CURRENT).is_file() and not (root / OFF).exists()
+
+
+def for_task(task: str, root: pathlib.Path = pathlib.Path(".")) -> tuple[bool, str]:
+    """Does this task use the drawing, and who says so. Its brief ("workflow: on" or "off") comes first; then a task
+    that has started stays as it started; then the project's switch."""
+    for f in (root / "tasks").glob(f"{task}-*.md"):
+        text = f.read_text(encoding="utf-8")
+        m = re.search(r"^workflow:[ \t]*(on|off)\b", text.split("---")[1], re.M) if text.startswith("---") else None
+        if m:
+            return m.group(1) == "on", "its brief"
+    if (root / f"evidence/{task}/workflow.bpmn").is_file():
+        return True, "the version it started with"
+    try:
+        state = json.loads((root / "tools/orchestrator/state.json").read_text(encoding="utf-8")).get("tasks", {})
+    except (OSError, ValueError):
+        state = {}
+    if state.get(task, {}).get("workflow") == "off":
+        return False, "it started without one"
+    return is_on(root), "the project"
+
+
+def switch(on: bool, by: str) -> int:
+    if not CURRENT.is_file():
+        print("this project has no delivery workflow: run `init --template standard` (a person) to start using one")
+        return 1
+    if on == is_on():
+        print(f"the delivery workflow is already {'on' if on else 'off'}")
+        return 0
+    probs = check(CURRENT)[0] if on else []
+    if probs:
+        print(f"{CURRENT}: {len(probs)} problem(s), so it stays off; import a fixed drawing first")
+        for p in probs:
+            print(f"  FAIL {p['text']}")
+        return 1
+    if not on:
+        print("Without it, new tasks run the usual path: the brief's owner writes, the reviewer and the reviewers of "
+              "roles.yaml review.")
+        try:
+            p = plan(CURRENT)
+            need = [*p["gates"], *(["the drawn approval"] if p["approvals"] else [])]
+        except Exception:  # noqa: BLE001  (a broken drawing can still be switched off)
+            need = []
+        if need:
+            print(f"The drawing no longer requires {', '.join(need)}: only what a brief lists under Required gates counts.")
+    if not sys.stdin.isatty():
+        print("on and off ask a person to confirm at a terminal; nothing was changed")
+        return 1
+    if input(f"Turn the delivery workflow {'on' if on else 'off'} for new tasks? Type yes: ").strip().lower() != "yes":
+        print("nothing was changed")
+        return 1
+    if on:
+        OFF.unlink()
+    else:
+        OFF.write_text("The delivery workflow is off. `delivery_flow.py on` (a person) turns it on.\n", encoding="utf-8")
+    approvals_row(by, version(CURRENT), "on" if on else "off", "used for new tasks" if on else "not used for new tasks")
+    print(f"The delivery workflow is {'on' if on else 'off; the drawing is kept'}. Tasks already running stay as they started.")
+    return 0
+
+
 def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
     probs, _ = check(src)
     if probs:
@@ -816,6 +879,8 @@ def install(src: pathlib.Path, by: str, source: str, note: str) -> int:
     shutil.copyfile(src, VERSIONS / f"{ver}.bpmn")
     approvals_row(by, ver, source, note)
     print(f"{CURRENT} is now version {ver}; tasks already running keep the version they started with")
+    if OFF.exists():
+        print("The delivery workflow is off, so new tasks do not use it yet; `on` turns it on")
     return 0
 
 
@@ -861,7 +926,7 @@ def verify(root: pathlib.Path = pathlib.Path(".")) -> list[dict]:
         tasks = {}
     files = []
     cur = root / ".claude/delivery/WORKFLOW.bpmn"
-    if cur.is_file():
+    if is_on(root):  # switched off: `on` checks it again
         files.append((cur, "the current workflow"))
     for f in sorted((root / "evidence").glob("*/workflow.bpmn")):
         status = str(tasks.get(f.parent.name, {}).get("status", ""))
@@ -898,11 +963,15 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("init")
     n.add_argument("--template", default="standard", choices=list(TEMPLATES))
     n.add_argument("--by", required=True)
+    for name in ("on", "off"):
+        sub.add_parser(name).add_argument("--by", required=True)
     sub.add_parser("verify")
     bt = sub.add_parser("build-templates")
     bt.add_argument("--out", default="templates/workflows")
     a = ap.parse_args(argv)
 
+    if a.cmd in ("on", "off"):
+        return switch(a.cmd == "on", a.by)
     if a.cmd == "check":
         f = pathlib.Path(a.file)
         if not f.is_file():

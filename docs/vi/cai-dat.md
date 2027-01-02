@@ -126,7 +126,8 @@ Kit **không bao giờ ghi đè** file dự án: file đã có mà khác thì nh
 - Script Python của Kit có sẵn `# ruff: noqa`, `# fmt: off`, `# mypy: ignore-errors` ở đầu file nên linter của bạn bỏ
   qua đúng các file đó. Linter khác (Flake8, Pylint, ESLint) cần tự loại trừ.
 - Kit không đưa file cấu hình lồng vào dự án: code nền nằm lại trong Kit và `start` đọc ở đó.
-- Không muốn có workflow giao việc: dùng `--workflow none`, hoặc xóa `.claude/delivery/`; `apply` và `upgrade` không tạo lại.
+- Không muốn có workflow giao việc: trả lời `none` lúc cài hoặc dùng `--workflow none`; `apply` và `upgrade` không tạo
+  lại. Bật tắt về sau: [Dùng hay không dùng](workflow-giao-viec.md#dùng-hay-không-dùng).
 
 ### Dự án đã có Kit
 

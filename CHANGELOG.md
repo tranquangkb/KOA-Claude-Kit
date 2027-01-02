@@ -13,6 +13,8 @@ version a project records when it installs or upgrades the Kit.
   declares.
 - The delivery workflow decides who reviews: a step taken out of the drawing does not run, one put in does, with the
   drawing's words in its prompt. `check`, `apply`, the Workflow page and the task name a declared reviewer that is not drawn.
+- The delivery workflow is a choice: setup asks for it, `delivery_flow.py on` and `off` switch it for the project (the
+  drawing is kept), and `workflow: on` or `off` in a brief decides for one task. Only a person switches it.
 - `tools/delivery/describe.py`: describes a role that a drawing uses and `roles.yaml` lacks. Who cannot describe it
   writes a few notes and one AI call drafts it. Only a person runs it. Writing roles may have a `job`.
 - Reviewers per project: a read-only role in `roles.yaml` with `review` (`focus`, and `when`: the files that call it)

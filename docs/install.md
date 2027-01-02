@@ -125,8 +125,8 @@ hand. After init: look for `TODO` in `CLAUDE.md` and `.claude/rules/project/`, m
 - The Kit's Python scripts start with `# ruff: noqa`, `# fmt: off` and `# mypy: ignore-errors`, so your linters skip
   them, and only them. Other linters (Flake8, Pylint, ESLint) need their own exclusion.
 - The Kit brings no nested settings files: starter code stays in the Kit, and `start` reads it there.
-- Do not want the delivery workflow? Use `--workflow none`, or delete `.claude/delivery/`; `apply` and `upgrade` do not
-  bring it back.
+- Do not want the delivery workflow? Answer `none` at setup or use `--workflow none`; `apply` and `upgrade` do not
+  bring it back. To switch it on and off later: [Use it or not](delivery-workflow.md#use-it-or-not).
 
 ### A project that has the Kit
 

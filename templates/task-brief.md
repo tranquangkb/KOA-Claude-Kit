@@ -6,6 +6,7 @@ owner: <role>        # a role name in .claude/roles.yaml, e.g. backend-python
 created: YYYY-MM-DD
 milestone: M1        # from PLAN.md
 contract: COMPACT_V3 # the 7 required fields of KOA's prompt contract
+# workflow: off      # only when this task differs from the project: on | off (the delivery workflow)
 ---
 
 <!-- 7 required fields: objective, lifecycle phases, scope, evidence, workflow, deliverables, acceptance.

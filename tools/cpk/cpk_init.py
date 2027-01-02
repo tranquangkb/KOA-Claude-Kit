@@ -1087,6 +1087,18 @@ def ask(prompt: str, default: str, interactive: bool) -> str:
     return ans or default
 
 
+WORKFLOWS = ["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "none"]
+
+
+def ask_workflow(default: str) -> str:
+    print("Delivery workflow: a drawing (BPMN) decides which agents, gates and approvals each task goes through. With none, "
+          "the brief's owner writes and the reviewers check. Change later with tools/delivery/delivery_flow.py.")
+    name = ask(f"Delivery workflow ({'/'.join(WORKFLOWS)})", default, True)
+    if name not in WORKFLOWS:
+        sys.exit("the delivery workflow must be one of: " + ", ".join(WORKFLOWS))
+    return name
+
+
 MARKS = b"# ruff: noqa\n# fmt: off\n# mypy: ignore-errors\n"
 
 
@@ -1296,6 +1308,8 @@ def do_init(o):
         o.models_confirmed = True
     o.approver = o.approver or ask("Who approves (GT-HUMAN, knowledge, task briefs) and receives reports",
                                    git_user(target) or "the approver", interactive)
+    if interactive and not getattr(o, "workflow", None) and not (target / ".claude/delivery/WORKFLOW.bpmn").exists():
+        o.workflow = ask_workflow("docs-only" if o.type == "doc" else "standard")
     o.lang = getattr(o, "lang", None) or ask("Language for people (en, vi, ...)", "en", interactive)
     d = DEFAULTS[o.type]
     raw = o.protected if o.protected is not None else ask("Protected paths (comma-separated)", d["protected"], interactive)
@@ -1368,10 +1382,10 @@ def seed_workflow(target: pathlib.Path, name: str, by: str, report: dict, dry: b
 def warn_not_drawn(target: pathlib.Path) -> None:
     """The drawing decides who reviews, so a reviewer added to roles.yaml only does nothing until it is drawn."""
     cur = target / ".claude/delivery/WORKFLOW.bpmn"
-    if not cur.is_file():
-        return
     sys.path.insert(0, str(KIT / "tools/delivery"))
     import delivery_flow  # noqa: PLC0415
+    if not delivery_flow.is_on(target):
+        return
     try:
         left = delivery_flow.plan(cur, target)["stages"]["not_drawn"]
     except Exception:  # noqa: BLE001  (a broken drawing is GT-KB's and the orchestrator's to report)
@@ -1796,8 +1810,9 @@ def main():
     i.add_argument("--lang", choices=sorted(LANGS), help="language for people (default en)")
     i.add_argument("--sandbox", action="store_true", help="turn the sandbox on (macOS, Linux, WSL2)")
     i.add_argument("--models", choices=sorted(models.PROFILES), help="model per role: save, balanced (default) or quality")
-    i.add_argument("--workflow", choices=["standard", "parallel", "review-board", "docs-only", "bugfix", "hotfix", "none"],
-                   help="delivery workflow template when the project has none (default: standard; docs-only for doc projects)")
+    for x in (s, i):
+        x.add_argument("--workflow", choices=WORKFLOWS, help="delivery workflow template when the project has none "
+                       "(default: standard; docs-only for doc projects); none: do not use one")
     i.add_argument("--yes", action="store_true", help="do not ask, use defaults")
     i.add_argument("--dry-run", action="store_true", help="list only, write nothing")
     i.add_argument("--from-proposal", help="use Claude's proposal (cpk_init.py propose), e.g. .cpk/proposal.json")

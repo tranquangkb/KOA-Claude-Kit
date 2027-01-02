@@ -631,7 +631,14 @@ async function workflowView(name) {
     out.push(h("div", { class: "panel" }, h("h2", {}, "No delivery workflow yet"),
       h("p", {}, "A person picks a template to start from:"),
       h("code", { class: "cmd" }, 'python3 tools/delivery/delivery_flow.py init --template standard --by "<your name>"')));
-  } else if (w.model) {
+  }
+  if (!name && w.exists) {
+    out.push(h("div", { class: "panel" }, h("h2", {}, w.on ? "In use: new tasks follow this drawing" : "Switched off: new tasks do not use this drawing"),
+      h("p", {}, w.on ? "To run new tasks without it (the brief's owner writes, the reviewers check), a person runs:" : "The drawing is kept. To use it again, a person runs:"),
+      h("code", { class: "cmd" }, `python3 tools/delivery/delivery_flow.py ${w.on ? "off" : "on"} --by "<your name>"`),
+      h("p", { class: "muted" }, "For one task only, write workflow: on or workflow: off at the top of its brief.")));
+  }
+  if (w.model) {
     const marks = new Set(w.problems.map((p) => p.element).filter(Boolean));
     out.push(FLOW.bpmn(w.model, { base: "plain", marks, onNode: (n) => {
       if (n.tag !== "subProcess") return FLOW.open({ label: n.name, title: [n.name, n.lane ? `lane: ${n.lane}` : ""].filter(Boolean).join("\n") });

@@ -62,6 +62,23 @@ Orchestrator đi theo đường từ sự kiện bắt đầu, theo các nhánh 
 Các gate bắt buộc trong task brief vẫn giữ nguyên. Không có file workflow thì vai owner trong brief viết và reviewer
 review, như trước.
 
+## Dùng hay không dùng
+
+Workflow là tùy chọn. Không dùng thì vai owner trong brief viết, rồi reviewer và các reviewer trong `roles.yaml` soát.
+
+| Cho | Dùng | Không dùng |
+|---|---|---|
+| dự án mới | lúc cài Kit hỏi chọn mẫu, hoặc `--workflow standard` | trả lời `none`, hoặc `--workflow none` |
+| dự án đã có workflow | `python3 tools/delivery/delivery_flow.py on --by "Tên"` | `python3 tools/delivery/delivery_flow.py off --by "Tên"` |
+| một task | `workflow: on` ở đầu brief | `workflow: off` ở đầu brief |
+
+- `off` giữ nguyên hình và các bản cũ. Cả hai lệnh đều hỏi `yes` ở terminal và ghi một dòng vào `APPROVALS.md`; Claude
+  không chạy được. Màn Workflow cho biết đang dùng hay không.
+- **Khi `off`, gate và bước duyệt chỉ có trong hình không còn bắt buộc**: chỉ tính những gì brief ghi ở mục Required gates,
+  nên hãy thêm GT-HUMAN vào đó nếu cần bạn duyệt trước khi merge. Lệnh `off` nêu tên chúng trước khi hỏi.
+- Task đã bắt đầu thì giữ nguyên cách chạy. Dòng trong brief được ưu tiên hơn công tắc của dự án.
+- `on` kiểm tra lại hình và từ chối hình còn lỗi.
+
 ## Vai chưa có
 
 Vẽ một agent mà `roles.yaml` chưa có thì `check` và màn Workflow báo ngay (K03), và chưa import được file. Hãy mô tả vai

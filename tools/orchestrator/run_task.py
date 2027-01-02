@@ -450,6 +450,8 @@ def parse_brief(task) -> Brief:
             missing.append(HEADINGS[key][0])
     if missing:
         raise SystemExit(f"GT-IN: the task brief is missing {', '.join(missing)} (COMPACT_V3)")
+    if front.get("workflow", "on") not in ("on", "off"):
+        raise SystemExit(f"GT-IN: the brief's workflow is '{front['workflow']}', needs on or off (or no such line)")
     if b.status not in ("approved", "doing"):
         raise SystemExit(f"GT-IN: {task} has status '{b.status}', needs 'approved' or 'doing'")
     return b
@@ -813,16 +815,24 @@ def failed_gates(log_tail: str) -> list[str]:
 
 def task_workflow(task: str) -> dict | None:
     """The delivery workflow this task follows: the version it started with (evidence/<task>/workflow.bpmn), else the
-    current .claude/delivery/WORKFLOW.bpmn, copied there now. A new version reaches new tasks only."""
+    current .claude/delivery/WORKFLOW.bpmn, copied there now. A new version reaches new tasks only. None when the
+    project has none, switched it off, or the brief says "workflow: off"."""
     kept = ROOT / f"evidence/{task}/workflow.bpmn"
     current = ROOT / ".claude/delivery/WORKFLOW.bpmn"
-    if not kept.exists():
-        if not current.exists():
-            return None
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(current, kept)
     sys.path.insert(0, str(ROOT / "tools/delivery"))
     import delivery_flow  # noqa: PLC0415
+    use, why = delivery_flow.for_task(task, ROOT)
+    if not use:
+        if current.exists():
+            print(f"{task}: runs without the delivery workflow ({why})")
+            update_state(task, workflow="off")  # it stays so when the project turns the workflow on meanwhile
+        return None
+    if not kept.exists():
+        if not current.exists():
+            stop(task, "The brief says 'workflow: on' and the project has no delivery workflow",
+                 "The approver runs delivery_flow.py init, or takes the line out of the brief")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(current, kept)
     problems, _ = delivery_flow.check(kept, ROOT)  # checked on every run: a gate or CI job may have gone since
     if problems:
         stop(task, f"The workflow version this task keeps ({delivery_flow.version(kept)}) no longer passes "

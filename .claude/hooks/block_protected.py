@@ -20,8 +20,8 @@ if _cfg.exists():
 BANNED = [r"\bgit\s+push\b", r"\bgit\s+merge\b", r"\bcurl\b", r"\bwget\b", r"rm\s+-rf\s+/",
           # only a person records a workflow approval (KOA: never record an approval for someone)
           r"workflow\.py\b.*\b(approve|reject)\b",
-          # only a person changes the delivery workflow (import, init) or writes in .claude/delivery/
-          r"delivery_flow\.py\b.*\b(import|init)\b",
+          # only a person changes the delivery workflow (import, init, on, off) or writes in .claude/delivery/
+          r"delivery_flow\.py\b.*\b(import|init)\b", r"delivery_flow\.py[\"']?\s+[\"']?(on|off)\b",
           # only a person proposes a workflow with its gates and CI in a pull request
           r"delivery/propose\.py\b", r"\bcd\b[^;&|]*\bdelivery\b.*\bpropose\.py\b",
           # only a person describes a new role

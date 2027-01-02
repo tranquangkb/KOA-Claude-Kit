@@ -458,6 +458,8 @@ def run(o: argparse.Namespace, ci) -> None:
             o.models = input("Model profile (save/balanced/quality) [balanced]: ").strip() or "balanced"
             if o.models not in ci.models.PROFILES:
                 sys.exit("model profile must be save, balanced or quality")
+        if not o.workflow and not (target / ".claude/delivery/WORKFLOW.bpmn").exists():
+            o.workflow = ci.ask_workflow("docs-only" if all(s["id"] == "docs" for s in prop["stacks"]) else "standard")
         if input("Write all of this? [y/N]: ").strip().lower() not in ("y", "yes"):
             print("Nothing written. Answers kept in .cpk/start/.")
             return
@@ -474,7 +476,7 @@ def run(o: argparse.Namespace, ci) -> None:
                                 indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     ns = argparse.Namespace(target=str(target), name=None, type=None, protected=None, build=None, measure=None,
                             stack=None, packs=None, approver=approver, lang=lang, sandbox=False, yes=True,
-                            dry_run=False, from_proposal=str(final), diff=False, models=o.models)
+                            dry_run=False, from_proposal=str(final), diff=False, models=o.models, workflow=o.workflow)
     ci.do_init(ns)
     data = koa.write(target, know)
     print(f"  Knowledge: {len(data['items'])} items in kb/knowledge.json; start reading at kb/summary.md")
