@@ -17,6 +17,7 @@ SETTINGS, IGNORE, ATTRS = ".claude/settings.json", ".gitignore", ".gitattributes
 CLAUDE_MD, PRECOMMIT = "CLAUDE.md", ".pre-commit-config.yaml"
 ALWAYS = (SETTINGS, IGNORE, ATTRS)  # init merges these by itself: they only add what the hooks and scripts need
 ASKED = (CLAUDE_MD, PRECOMMIT)  # only after a person saw the change
+NOTES = ("OPEN.md", "state/TRIED.md")  # every task adds lines at the end: git keeps the lines of both sides
 BEGIN, END = ">>> KOA Kit: this block is the Kit's, apply replaces it", "<<< KOA Kit"
 KIT_DIRS = (".claude", ".cpk", "gates", "tools/cpk", "tools/orchestrator", "tools/status", "tools/delivery", "tools/kb", "tools/koa")
 
@@ -50,7 +51,7 @@ def tracked_by(pattern: str, target: pathlib.Path) -> bool:
 
 def attributes(cur: str) -> str:
     """LF for the Kit's own folders only; `* text=auto` would rewrite the project's files."""
-    return block([f"/{d}/** text=auto eol=lf" for d in KIT_DIRS]) + without_block(cur)
+    return block([f"/{d}/** text=auto eol=lf" for d in KIT_DIRS] + [f"/{f} merge=union" for f in NOTES]) + without_block(cur)
 
 
 def claude_md(cur: str, kit: str) -> str:

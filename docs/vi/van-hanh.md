@@ -94,7 +94,7 @@ python3 tools/orchestrator/run_queue.py run
 Hàng đợi chạy từng task đã duyệt, mỗi task chỉ chạy khi các task ở dòng `Depends on:` của nó đã được merge. Task nào cũng
 qua đủ gate, review và bước duyệt; hàng đợi không có thêm quyền merge.
 
-- Task chờ người duyệt thì vẫn chờ, các task khác chạy tiếp. Sau khi bạn merge (`git merge --ff-only task/T004`), các task
+- Task chờ người duyệt thì vẫn chờ, các task khác chạy tiếp. Sau khi bạn merge (`git merge --ff-only --autostash task/T004`), các task
   phía sau chạy được: chạy lại lệnh, hoặc chạy với `--wait` để nó tự tiếp tục. Nếu `main` đã đổi trong lúc chờ, hàng đợi
   rebase task đó và chạy lại gate để bạn vẫn merge được.
 - Task bị chặn thì không tự chạy lại. Hàng đợi dừng khi có hai task bị chặn (`--max-blocked`), hoặc khi lượt chạy đã tốn

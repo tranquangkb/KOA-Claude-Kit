@@ -1228,8 +1228,8 @@ def main(task, resume=False):
         stop(task, f"Required gates have not PASSed for this commit: {', '.join(missing)}", f"See evidence/{task}/summary.md")
     if "GT-HUMAN" in [g.strip() for g in b.gates.split(",")] or (flow and flow["approvals"]):
         stop(task, f"The task requires GT-HUMAN: waiting for {approver()} to approve before the merge",
-             f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only task/{task}", status="waiting_human")
-    sh(["git", "merge", "--ff-only", f"task/{task}"])
+             f"{approver()} reviews branch task/{task}, then merges: git merge --ff-only --autostash task/{task}", status="waiting_human")
+    sh(["git", "merge", "--ff-only", "--autostash", f"task/{task}"])
     update_state(task, status="merged", merged_at=now())
     close_items(task)
     print(f"{task}: merged into main")

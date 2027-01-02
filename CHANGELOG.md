@@ -127,6 +127,10 @@ version a project records when it installs or upgrades the Kit.
 - README and `docs/safety.md` say what has run in real Claude Code sessions and what has only been tested with a fake Claude.
 
 ### Fixed
+- Two tasks that both added a line to `OPEN.md` or `state/TRIED.md` conflicted at the rebase, and the second one was
+  blocked. Git keeps the lines of both now (`merge=union` in `.gitattributes`).
+- The merge failed when an agent had written in `OPEN.md`, because the orchestrator's own rows there are not committed.
+  The orchestrator, and the command it gives the approver, merge with `--autostash` now.
 - The cost of a repair round counted the whole session again: a resumed Claude session reports its total so far, and only
   the new part is recorded now (`state/effort.csv`, budgets, the progress page).
 - A task whose only failed gate is GT-SEC, on secrets that were in the git history before it, goes to a person at once;
